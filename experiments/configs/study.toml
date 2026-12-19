@@ -1,0 +1,19 @@
+# Draft only. Freeze before running the evaluation.
+phase = "design"
+dataset = "AgentRx"
+arms = ["A", "B", "C1", "C2", "C3", "D"]
+primary_comparison = ["C2", "D"]
+confidence_comparison = ["C3", "C2"]
+primary_metric = "step_at_1"
+outer_folds = 5
+seed = 42
+window_radius = 1
+variants = ["rerun_1", "rerun_2", "format", "reword"]
+binary_only_variants = ["swap_labels"]
+
+[models]
+small = "mlx-community/Qwen2.5-7B-Instruct-4bit"
+small_revision = "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed"
+reference = "mlx-community/Qwen2.5-32B-Instruct-4bit"
+reference_revision = "2938092373e5f97b95538884112085364c2da315"
+bits = 4

@@ -1,0 +1,7 @@
+{
+  "trajectory_id": "synthetic-retry",
+  "steps": [
+    {"number": 1, "tool": "search", "arguments": {"query": "hours"}, "output": "", "status": 1},
+    {"number": 2, "tool": "search", "arguments": {"query": "hours"}, "output": "9 to 5", "status": 0}
+  ]
+}

@@ -1,0 +1,25 @@
+[project]
+name = "tracefault"
+version = "0.1.0"
+description = "Study agent failure localization and verdict stability with small local language models."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.10,<3", "typer>=0.15", "rich>=13"]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[project.scripts]
+tracefault = "tracefault.cli:app"
+
+[project.optional-dependencies]
+mlx = ["mlx-lm>=0.32.2,<0.33; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+research = ["numpy", "scipy", "scikit-learn", "pandas", "matplotlib", "seaborn"]
+synthetic = ["langgraph"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[tool.ruff]
+line-length = 96
