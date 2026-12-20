@@ -1,0 +1,89 @@
+# Runbook
+
+What each command does, what it should print and what a failure means. Run everything from the repository root. Nothing here downloads files unless it says so. See the [implementation plan](IMPLEMENTATION.md) for the reasons behind each step.
+
+## Quick checks (under a second each)
+
+Run these after any code change. They need no model or dataset.
+
+| Command | Expected output |
+| --- | --- |
+| `uv run --no-sync pytest -q` | All tests pass and 3 are skipped. The skipped tests load a model. |
+| `uv run --no-sync ruff check .` | `All checks passed!` |
+| `uv run --no-sync ruff format --check .` | `N files already formatted` |
+
+## 1. Check the cached models
+
+```sh
+uv run --no-sync python scripts/check_mlx.py
+```
+
+Loads 4B, 9B and 27B one at a time and asks whether 8 is larger than 2. Expect two lines per size, the pinned revision on `Device(gpu, 0)` and then the two label logits with `reply='A'`. An error means a snapshot is missing, Metal is unavailable or a label is not a single token.
+
+## 2. Test the judges on Metal
+
+```sh
+TRACEFAULT_METAL=4B uv run --no-sync pytest -q tests/test_metal.py
+```
+
+Repeat with `9B` and `27B`, never two at once. Expect `3 passed`. On the M6 this took about 9, 16 and 59 seconds. The tests check that control tokens in trace text are escaped, that label logits agree with the native model and that both judges return valid results on invented traces. They do not check whether the answers are right.
+
+## 3. Download AgentRx (needs approval)
+
+The dataset is gated. The owner must accept its terms on Hugging Face and log in first.
+
+```sh
+uvx hf download microsoft/AgentRx --repo-type dataset \
+  --revision 88e871fecb58b2d090449f37ec80b8865594e0b5 \
+  --local-dir ~/local-data/datasets/tracefault/agentrx
+```
+
+Expect four `.jsonl` files, about 5 MB in total. An access error means the terms have not been accepted. Keep these files out of Git.
+
+## 4. Join traces to labels
+
+`tracefault.loaders.manifest.build` joins each trace to its root-cause label and records hashes, step counts, task groups and rejection reasons. It copies no trace text.
+
+| Domain | Usable | Task groups | Rejected |
+| --- | ---: | ---: | --- |
+| tau_retail | 29 | 24 | none |
+| magentic_one | 44 | 41 | 14 `missing_annotation` |
+
+Any other count means the files or the loader changed. Investigate before running a model.
+
+## 5. Measure speed and memory
+
+```sh
+uv run --no-sync python scripts/pilot.py 27B \
+  --data ~/local-data/datasets/tracefault/agentrx \
+  --out ~/local-data/runs/tracefault/metrics/pilot-agentrx.jsonl
+```
+
+Runs the full-trace judge on the median, 90th percentile and longest real traces, chosen by length alone. Replace `--data` with `--tokens 2000 8000 32000` to use invented traces. Run one size at a time with other apps closed, because competing work distorts the timings.
+
+Expect one JSON line per trace.
+
+| Field | Meaning |
+| --- | --- |
+| `prompt_tokens` | Full prompt length. The three real traces are 9,380, 39,883 and 84,716 tokens. |
+| `output_tokens` | Reply length, normally 14 to 16 |
+| `seconds` | Time to read the prompt and reply, excluding model loading |
+| `peak_memory_gb` | Highest MLX memory use during that trace |
+| `swap_growth_mb` | System-wide swap change since the script started. Near zero is healthy. |
+| `error` | `null`, or a code such as `context_exceeded`, `truncated_output`, `invalid_json` or `unknown_step` |
+
+The model's verdict is deliberately left out so the pilot cannot reveal accuracy before the protocol is frozen.
+
+A line starting with `stop:` is a safety stop, not a crash. The script stops in these cases.
+
+- The next trace is projected to need more than 24 GB.
+- A finished trace used more than 24 GB or left swap more than 512 MB higher.
+- Swap stays more than 2,048 MB higher for three checks in a row, five seconds apart. This one ends the run mid-trace with exit code 3.
+
+On the M6 the 27B run currently ends with a `stop:` line after the longest trace, with swap about 1.8 GB higher.
+
+Record a safety stop as a feasibility limit for that size. Do not raise the limits just to get a result.
+
+## Not available yet
+
+There is no command that produces accuracy results. Arms A and C1–C3, calibration and stability checks belong to Weeks 2 and 3.

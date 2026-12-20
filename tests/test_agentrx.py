@@ -6,8 +6,9 @@ import pytest
 
 from tracefault.judges import prompts
 from tracefault.judges.base import windows
-from tracefault.loaders.agentrx import join, read_records
+from tracefault.loaders.agentrx import join, read_records, task_groups
 from tracefault.loaders.manifest import build
+from tracefault.schemas import Trajectory, Turn
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TRACES = FIXTURES / "agentrx_trajectories.jsonl"
@@ -198,6 +199,22 @@ def test_repeated_tasks_share_a_group(records):
     traces[-1]["info"]["task"]["instruction"] = "  refund the late fee on ACCOUNT 7. "
     groups = join(traces, labels, "demo").groups
     assert groups["late-fee"] == groups["second-try"] != groups["final-answer"]
+
+
+def test_similar_tasks_are_linked_through_a_third():
+    tasks = {"a": "one two three four", "b": "three four five six", "c": "five six seven eight"}
+    tasks |= {"d": "nothing shared here", "e": "", "f": ""}
+    steps = [Turn(number=1, role="user")]
+    groups = task_groups(
+        [Trajectory(domain="x", trajectory_id=k, task=v, steps=steps) for k, v in tasks.items()]
+    )
+    assert groups["a"] != groups["b"]
+    assert len({groups[k] for k in "def"}) == 3
+    tasks["b"] = "two three four five six seven"
+    groups = task_groups(
+        [Trajectory(domain="x", trajectory_id=k, task=v, steps=steps) for k, v in tasks.items()]
+    )
+    assert groups["a"] == groups["b"] == groups["c"] == "x/a"
 
 
 def test_manifest_holds_no_trace_text():

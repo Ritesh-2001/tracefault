@@ -27,7 +27,7 @@ C3 only changes C2's reported confidence. Its step, category and flip rate must 
 
 ## Week 1 — Build the data and inference contracts
 
-1. **Data access.** After explicit approval, review the [AgentRx access terms](https://huggingface.co/datasets/microsoft/AgentRx), record revision, license, attribution, checksums and counts by domain. Verify the proposed 115 trajectories against the actual release. Treat Who&When as optional pending label and license review.
+1. **Data access.** After explicit approval, review the [AgentRx access terms](https://huggingface.co/datasets/microsoft/AgentRx), record revision, license, attribution, checksums and counts by domain. The release holds 73 annotated trajectories, not the 115 first proposed. Treat Who&When as optional pending label and license review.
 2. **Loaders.** Add loaders/agentrx.py. Split each record into an observable trajectory and a separate gold record keyed by domain and trajectory ID. Join the root failure ID to the labeled step. Preserve source IDs and define a reversible map to ordered positions. Support non-tool turns, messages, tasks and tool results without fabricating calls. Retain the simple JSON input as a compatible format. Exclude annotation summaries and failure reasons from every judge input.
 3. **Validation.** Produce a manifest with input hashes, task groups, lengths, unique joins and documented rejection reasons. Use invented fixtures for duplicate IDs, bad joins, gaps, recovered retries and a final-answer failure. Changing gold labels must leave prompts and feature vectors byte-identical.
 4. **Model boundary.** Extend judges/base.py with distinct interfaces for full-trace selection, per-step logits and category prediction. Pass task and applicable constraints alongside observations. Return original IDs and structured errors. Keep judges/mlx.py lazy, local-only and injectable. Use fake judges in CI.
@@ -38,25 +38,36 @@ C3 only changes C2's reported confidence. Its step, category and flip rate must 
 
 ### Week 1 status
 
-Updated 20 December 2026. The exit check passes on invented fixtures. Work on real data is pending.
+Updated 20 December 2026. The exit check passes on invented fixtures and the loader works on the real release. Only the freeze remains. See the [runbook](RUNBOOK.md) for commands.
 
 | Item | State |
 | --- | --- |
-| 1. Data access | Pending. The dataset is gated and needs the owner to accept its terms. The card lists CC-BY-4.0. The revision seen on 20 December is `88e871fecb58b2d090449f37ec80b8865594e0b5`. Counts are unverified. |
-| 2. Loader | Implemented in loaders/agentrx.py, provisional until checked against the real files |
+| 1. Data access | Downloaded after approval at revision `88e871fecb58b2d090449f37ec80b8865594e0b5`, licensed CC-BY-4.0. File checksums are in the local manifests. |
+| 2. Loader | Implemented in loaders/agentrx.py. All 73 annotated traces join with no step text lost. |
 | 3. Validation | Manifest and rejection codes implemented. Prompts and input hashes stay identical when labels change. The same test for feature vectors belongs to Week 2. |
 | 4. Model boundary | Full-trace and per-step judges implemented. Category prediction has an interface only. |
-| 5. Pilot | Run on invented traces up to 31,142 tokens. Real median, long and longest inputs are pending. |
+| 5. Pilot | Run on invented and real traces. D completes the longest trace only with heavy swapping. |
 | 6. Freeze | Not started. Prompts are drafts. |
 
-**Check against the real files before trusting labels**
+**Cohort**
 
-- Annotation fields follow the dataset card. Trajectory shapes follow AgentRx's own normalizer code.
-- When events have no explicit number, steps are numbered from one, as in AgentRx's normalizer. An off-by-one error would still join, so compare a sample of labels with their step text by hand.
-- Tau traces include a simulated-user instruction, which the loader uses as the task. The agent may never have seen it. Decide whether judges should see it before the freeze.
-- Tau policy text arrives as a system step. The separate constraints field stays empty for now.
-- Every step can currently be selected, including user and system messages. Set eligibility at the freeze.
-- Groups use normalized task text within a domain. Review near-duplicate tasks by hand.
+| Domain | Annotated | Task groups | Unannotated | Median prompt tokens | Longest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| tau_retail | 29 | 24 | 0 | 7,361 | 20,656 |
+| magentic_one | 44 | 41 | 14 | 11,315 | 84,716 |
+
+- Step numbers start at one in both domains. Eleven root-cause labels were read beside their steps and matched. Prompts were not changed afterwards.
+- The 14 unannotated traces can serve as prompt development examples without touching the test cohort.
+- Tasks sharing at least 35% of their words are grouped, including through a third task. The threshold was chosen from task text alone.
+
+**Decide before the freeze**
+
+- Revisit the five-point margin. With 73 traces the paired interval may be too wide to settle it.
+- Set which steps can be selected. Some retail failures are attributed to the user, so excluding user steps would make those labels unreachable.
+- Decide whether judges should see the retail simulated-user instruction, which the loader uses as the task. The agent may never have seen it.
+- Retail policy text arrives as a system step. The separate constraints field stays empty for now.
+- Reconcile category names that differ between domains, such as "Instruction Adherence Failure" and "Instruction/Plan Adherence Failure".
+- Set the policy for D on the longest traces. Eleven traces exceed 31,142 tokens.
 
 **Findings**
 
@@ -77,7 +88,21 @@ Updated 20 December 2026. The exit check passes on invented fixtures. Work on re
 | 27B | 7,591 | 30.5 | 18.4 | -304 |
 | 27B | 31,142 | 136.7 | 20.0 | +454 |
 
-These are warm single runs, so treat them as rough. Other apps were open and about 2 GB of swap was in use beforehand. The 27B run came close to the 512 MB swap stop, so D is not yet shown to be feasible above 31,142 tokens. Close other apps and measure real trace lengths before extending it.
+**Full-trace pilot on real traces** (same setup, traces chosen by length alone)
+
+| Size | Input | Prompt tokens | Seconds | Peak memory (GB) | Swap change since start (MB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4B | median | 9,380 | 5.3 | 4.1 | 0 |
+| 4B | p90 | 39,883 | 27.7 | 5.2 | 0 |
+| 4B | longest | 84,716 | 82.6 | 6.9 | -16 |
+| 9B | median | 9,380 | 9.6 | 6.8 | 0 |
+| 9B | p90 | 39,883 | 45.5 | 7.8 | -8 |
+| 9B | longest | 84,716 | 118.3 | 9.5 | -8 |
+| 27B | median | 9,380 | 35.8 | 18.5 | 0 |
+| 27B | p90 | 39,883 | 176.9 | 20.6 | +186 |
+| 27B | longest | 84,716 | 443.9 | 23.7 | +1,838 |
+
+These are warm single runs with other apps open and 2 to 3 GB of swap already in use, so treat them as rough. Every reply was valid. B fits comfortably at both small sizes. D handled the 90th percentile trace but exceeded the 512 MB swap limit on the longest one. Repeat that trace with other apps closed before relying on D above about 40,000 tokens.
 
 ## Week 2 — Implement the comparisons
 

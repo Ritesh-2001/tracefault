@@ -4,10 +4,11 @@ Checked against dataset revision 88e871f, where each step holds one substep. Fla
 read by the MIT-licensed AgentRx normalizer, also load.
 """
 
-import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from tracefault.schemas import Gold, ToolCall, Trajectory, Turn
 EVENT_KEYS = ("traj", "events", "messages", "trajectory", "steps")
 ID_KEYS = ("trajectory_id", "task_id")
 STEP_KEYS = ("step_number", "index")
+SIMILAR_TASKS = 0.35  # Jaccard overlap of task words, chosen from task text alone.
 
 
 class Reject(ValueError):
@@ -231,11 +233,29 @@ def parse_gold(record: dict[str, Any], trajectory: Trajectory) -> Gold:
     )
 
 
-def task_group(trajectory: Trajectory) -> str:
-    """Give identical task text one group, so repeated attempts share a fold."""
-    task = " ".join(trajectory.task.lower().split())
-    basis = task or f"id:{trajectory.trajectory_id}"
-    return hashlib.sha256(f"{trajectory.domain}\0{basis}".encode()).hexdigest()[:16]
+def task_groups(trajectories: list[Trajectory]) -> dict[str, str]:
+    """Link tasks in one domain with similar wording, directly or through a third task.
+
+    Each group is named after its first trajectory. Merging unrelated tasks costs little, while
+    splitting related ones would leak between training and test folds.
+    """
+    words = [set(re.findall(r"\w+", t.task.lower())) for t in trajectories]
+    parent = list(range(len(trajectories)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, j in combinations(range(len(words)), 2):
+        union = words[i] | words[j]
+        if union and len(words[i] & words[j]) / len(union) >= SIMILAR_TASKS:
+            first, second = sorted((root(i), root(j)))
+            parent[second] = first
+    return {
+        t.trajectory_id: f"{t.domain}/{trajectories[root(i)].trajectory_id}"
+        for i, t in enumerate(trajectories)
+    }
 
 
 def join(
@@ -273,11 +293,11 @@ def join(
         else:
             result.trajectories.append(trajectory)
             result.gold.append(gold)
-            result.groups[identifier] = task_group(trajectory)
     for record in labels:
         identifier = record_id(record)
         if identifier is None:
             reject(None, "annotation", "missing_id")
         elif join_key(record, domain) not in trace_ids:
             reject(identifier, "annotation", "missing_trajectory")
+    result.groups = task_groups(result.trajectories)
     return result

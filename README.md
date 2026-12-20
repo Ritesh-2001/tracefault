@@ -4,7 +4,7 @@
 
 TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study combines structural checks with local Qwen3.5 judges at 4B and 9B. A 27B judge reads the full trace for comparison. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
 
-**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader has only been tested on invented fixtures because the dataset is gated and not yet downloaded. Learned rankings, category predictions and stability checks are planned. There are no benchmark results yet.
+**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. Learned rankings, category predictions and stability checks are planned. There are no benchmark results yet.
 
 ## Where TraceFault fits
 
@@ -114,7 +114,7 @@ TRACEFAULT_METAL=4B uv run --no-sync pytest -q tests/test_metal.py
 uv run --no-sync python scripts/pilot.py 4B --tokens 2000 8000 32000
 ```
 
-The pilot uses invented traces to measure speed and memory. It says nothing about accuracy. See the [measurements](docs/IMPLEMENTATION.md#week-1-status).
+The pilot measures speed and memory, not accuracy. The [runbook](docs/RUNBOOK.md) explains each command and its expected output. See also the [measurements](docs/IMPLEMENTATION.md#week-1-status).
 
 ## Distribution
 
