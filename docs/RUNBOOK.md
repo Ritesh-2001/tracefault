@@ -112,9 +112,15 @@ uv run --no-sync python scripts/run_judges.py 9B local_step \
 
 Without `--execute` this loads no model. Expect `9B local_step base: 3236 calls, 3236 to run`, then a dry-run notice. `full_trace` plans 73 calls. Add `--variant` for `rerun_1`, `rerun_2`, `format`, `reword` or `swap_labels`.
 
-With `--execute` it prints progress every 100 calls, such as `100/3236 {'cached': 0, 'ran': 100, 'errors': 0}`. It never prints verdicts. Press `Ctrl+C` to pause and repeat the same command to resume. A `stop:` line with exit code 3 is a safety stop. Close other apps and repeat the command once. After a second stop on the same call, the next run records `resource_abort` and moves on.
+With `--execute` it prints one JSON line per 100 windows or 5 full traces, giving calls done, cached, ran and errors, plus minutes, peak memory and swap growth. It never prints verdicts. Press `Ctrl+C` to pause and repeat the same command to resume. A `stop:` line with exit code 3 is a safety stop. Close other apps and repeat the command once. After a second stop on the same call, the next run records `resource_abort` and moves on.
 
 For the 27B, 7 of the 73 full traces should be recorded as `hardware_limit` errors. That is expected.
+
+To run one variant for every model in order, use the stage script. It keeps the Mac awake, checks the freeze first, logs to `~/local-data/runs/tracefault/logs` and retries after a safety stop. Repeat the command to resume.
+
+```sh
+zsh scripts/run_stage.sh base
+```
 
 To try the runner safely, replace `--data ...` with `--invented`. Use a separate `--out` folder. Expect 42 local calls or 4 full-trace calls.
 

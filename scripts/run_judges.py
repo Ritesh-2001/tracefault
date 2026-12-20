@@ -7,7 +7,10 @@ verdicts or accuracy.
 import argparse
 import json
 import os
+import time
 import tomllib
+from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 from tracefault.judges.batch import VARIANTS, Runner, plan
@@ -89,7 +92,8 @@ def main():
         allow_patterns=STUDY["inference"]["allow_patterns"],
     )
     limits = STUDY["limits"]
-    breach = Breach(swap_mb(), limits["max_swap_growth_mb"], limits["swap_checks"])
+    baseline = swap_mb()
+    breach = Breach(baseline, limits["max_swap_growth_mb"], limits["swap_checks"])
     runtime = MLXRuntime(Path(path))
     judge = LocalJudge(runtime, spec["max_prompt_tokens"])
     runner = Runner(judge, cache, identity, limits["attempts"])
@@ -100,9 +104,22 @@ def main():
         lambda: runtime.mx.get_peak_memory() / 1e9,
         limits["max_memory_gb"],
     )
-    for start in range(0, len(calls), 100):
-        counts = runner.run(calls[start : start + 100])
-        print(f"{min(start + 100, len(calls))}/{len(calls)} {counts}", flush=True)
+    began, size = time.monotonic(), 100 if args.kind == "local_step" else 5
+    totals, peak = Counter(), 0
+    for start in range(0, len(calls), size):
+        batch = calls[start : start + size]
+        totals.update(runner.run(batch))
+        usage = [cache.results[c.key]["result"].get("usage") or {} for c in batch]
+        peak = max([peak, *(u.get("peak_memory_bytes") or 0 for u in usage)])
+        progress = {
+            "time": datetime.now(UTC).isoformat(timespec="seconds"),
+            "done": f"{start + len(batch)}/{len(calls)}",
+            **totals,
+            "minutes": round((time.monotonic() - began) / 60, 1),
+            "peak_memory_gb": round(peak / 1e9, 2),
+            "swap_growth_mb": round(swap_mb() - baseline, 1),
+        }
+        print(json.dumps(progress), flush=True)
 
 
 if __name__ == "__main__":
