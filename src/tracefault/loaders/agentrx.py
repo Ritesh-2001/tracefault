@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from tracefault.categories import canonical
 from tracefault.schemas import Gold, ToolCall, Trajectory, Turn
 
 EVENT_KEYS = ("traj", "events", "messages", "trajectory", "steps")
@@ -38,6 +39,9 @@ class Dataset(BaseModel):
     gold: list[Gold]
     groups: dict[str, str]
     rejections: list[Rejection]
+    unlabelled: list[Trajectory] = []
+    hidden_instructions: dict[str, str] = {}
+    """Simulated-user instructions the agent never saw. For grouping, never for judges."""
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -161,8 +165,16 @@ def step_numbers(events: list[Any]) -> list[int]:
     return list(range(1, len(events) + 1))
 
 
-def find_task(record: dict[str, Any], events: list[Any]) -> str:
-    """Read the request from known paths only, since metadata can hold reference answers."""
+def first_request(steps: list[Turn]) -> str:
+    """The first user message is the only task statement the agent itself received."""
+    for step in steps:
+        if step.role.lower() in ("human", "user"):
+            return step.content.strip()
+    return ""
+
+
+def hidden_instruction(record: dict[str, Any], trajectory: Trajectory) -> str | None:
+    """Return the dataset's instruction when it differs from what the agent was told."""
     info = record.get("info")
     nested = info.get("task") if isinstance(info, dict) else None
     for value in (
@@ -171,12 +183,8 @@ def find_task(record: dict[str, Any], events: list[Any]) -> str:
         nested.get("instruction") if isinstance(nested, dict) else None,
     ):
         if isinstance(value, str) and value.strip():
-            return value.strip()
-    for event in events:
-        role = str(event.get("role") or event.get("source") or "").lower()
-        if role in ("human", "user"):
-            return as_text(event.get("content") or event.get("message")).strip()
-    return ""
+            return None if value.strip() == trajectory.task else value.strip()
+    return None
 
 
 def parse_trajectory(record: dict[str, Any], domain: str) -> Trajectory:
@@ -191,8 +199,15 @@ def parse_trajectory(record: dict[str, Any], domain: str) -> Trajectory:
     if numbers != sorted(set(numbers)):
         raise Reject("unordered_steps")
     steps = [parse_turn(e, n) for e, n in zip(events, numbers)]
+    constraints = None
+    if steps[0].role.lower() == "system":
+        constraints = steps.pop(0).content
     return Trajectory(
-        domain=domain, trajectory_id=identifier, task=find_task(record, events), steps=steps
+        domain=domain,
+        trajectory_id=identifier,
+        task=first_request(steps),
+        constraints=constraints,
+        steps=steps,
     )
 
 
@@ -220,26 +235,33 @@ def parse_gold(record: dict[str, Any], trajectory: Trajectory) -> Gold:
     number = as_int(matches[0].get("step_number"))
     if number is None:
         raise Reject("malformed_step_number")
-    if number not in {s.number for s in trajectory.steps}:
-        raise Reject("root_step_not_in_trace")
+    if number not in trajectory.candidates:
+        raise Reject("root_step_not_eligible")
     category = matches[0].get("failure_category")
     if not isinstance(category, str) or not category.strip():
         raise Reject("missing_category")
+    name = canonical(category)
+    if name is None:
+        raise Reject("unknown_category")
     return Gold(
         domain=trajectory.domain,
         trajectory_id=trajectory.trajectory_id,
         number=number,
-        category=category.strip(),
+        category=name,
     )
 
 
-def task_groups(trajectories: list[Trajectory]) -> dict[str, str]:
+def task_groups(
+    trajectories: list[Trajectory], hidden: dict[str, str] | None = None
+) -> dict[str, str]:
     """Link tasks in one domain with similar wording, directly or through a third task.
 
     Each group is named after its first trajectory. Merging unrelated tasks costs little, while
-    splitting related ones would leak between training and test folds.
+    splitting related ones would leak between training and test folds. Hidden instructions are
+    used here because they describe the source task better than the first message.
     """
-    words = [set(re.findall(r"\w+", t.task.lower())) for t in trajectories]
+    texts = [(hidden or {}).get(t.trajectory_id, t.task) for t in trajectories]
+    words = [set(re.findall(r"\w+", text.lower())) for text in texts]
     parent = list(range(len(trajectories)))
 
     def root(i):
@@ -282,6 +304,8 @@ def join(
             if key is not None and trace_ids[key] > 1:
                 raise Reject("duplicate_trajectory")
             trajectory = parse_trajectory(record, domain)
+            if label_ids[key] == 0:
+                result.unlabelled.append(trajectory)
             source = "annotation"
             if label_ids[key] != 1:
                 raise Reject("duplicate_annotation" if label_ids[key] else "missing_annotation")
@@ -293,11 +317,13 @@ def join(
         else:
             result.trajectories.append(trajectory)
             result.gold.append(gold)
+            if hidden := hidden_instruction(record, trajectory):
+                result.hidden_instructions[identifier] = hidden
     for record in labels:
         identifier = record_id(record)
         if identifier is None:
             reject(None, "annotation", "missing_id")
         elif join_key(record, domain) not in trace_ids:
             reject(identifier, "annotation", "missing_trajectory")
-    result.groups = task_groups(result.trajectories)
+    result.groups = task_groups(result.trajectories, result.hidden_instructions)
     return result

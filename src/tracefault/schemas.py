@@ -1,7 +1,15 @@
 import hashlib
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PositiveInt,
+    computed_field,
+    model_validator,
+)
 
 
 class Step(BaseModel):
@@ -81,6 +89,11 @@ class Trajectory(BaseModel):
     def key(self) -> tuple[str, str]:
         return self.domain, self.trajectory_id
 
+    @property
+    def candidates(self) -> list[int]:
+        """Original numbers a judge may select. System prompts are never candidates."""
+        return [s.number for s in self.steps if s.role.lower() != "system"]
+
     def position(self, number: int) -> int:
         """Map an original step number to its one-based ordered position."""
         for index, step in enumerate(self.steps, start=1):
@@ -128,13 +141,25 @@ class JudgeError(BaseModel):
 
     code: Literal[
         "context_exceeded",
+        "hardware_limit",
+        "resource_abort",
         "control_token",
         "invalid_json",
         "unknown_step",
+        "unknown_category",
+        "bad_confidence",
         "truncated_output",
     ]
     detail: str = ""
     usage: Usage | None = None
+
+    @computed_field
+    @property
+    def kind(self) -> Literal["resource", "input", "output"]:
+        """Separate what the machine could not run from what the model got wrong."""
+        if self.code in ("context_exceeded", "hardware_limit", "resource_abort"):
+            return "resource"
+        return "input" if self.code == "control_token" else "output"
 
 
 class Selection(BaseModel):

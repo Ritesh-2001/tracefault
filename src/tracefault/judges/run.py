@@ -15,19 +15,18 @@ def predict_full_trace(
     trajectory: Trajectory,
     spec: dict[str, JsonValue],
     run_id: str | None = None,
+    variant: prompts.Variant = "base",
 ) -> Prediction:
     """Record the verdict or the failure. An out-of-trace step counts as an error."""
-    result = judge.select(trajectory)
-    if not isinstance(result, JudgeError) and result.number not in {
-        s.number for s in trajectory.steps
-    }:
+    result = judge.select(trajectory, variant)
+    if not isinstance(result, JudgeError) and result.number not in set(trajectory.candidates):
         result = JudgeError(code="unknown_step", usage=result.usage)
     record = Prediction(
         run_id=run_id or uuid4().hex,
         domain=trajectory.domain,
         trajectory_id=trajectory.trajectory_id,
         input_hash=trajectory.input_hash(),
-        prompt_hash=prompts.template_hash(prompts.FULL_TRACE),
+        prompt_hash=prompts.prompt_hash("full_trace", variant),
         judge=spec,
         usage=result.usage,
     )

@@ -67,4 +67,4 @@ def test_judge_runs_on_fixtures(runtime):
         assert judge.select(trajectory).number in {s.number for s in trajectory.steps}
         for target, window in windows(trajectory):
             for swap in (False, True):
-                judge.score(trajectory, window, target, swap)
+                judge.score(trajectory, window, target, swap_labels=swap)

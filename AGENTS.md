@@ -24,6 +24,7 @@ Run from the repository root.
     uv run --no-sync python scripts/check_mlx.py  # offline, Metal only
     TRACEFAULT_METAL=4B uv run --no-sync pytest -q tests/test_metal.py  # one size at a time
     uv run --no-sync python scripts/pilot.py 4B  # invented traces, run alone
+    uv run --no-sync python scripts/freeze.py --data <AgentRx folder>  # verify, no model
 
 Core-only installs use uv sync --locked. Keep tests offline and cross-platform. Use fake judges in unit tests and gate real Metal tests behind explicit opt-in.
 
@@ -36,7 +37,9 @@ Core-only installs use uv sync --locked. Keep tests offline and cross-platform. 
 
 ## Experimental safeguards
 
-- The study TOML is a draft protocol, not an active runner. Freeze prompts, splits, revisions, eligibility rules and the primary comparison before inspecting held-out outcomes.
+- The protocol was frozen on 20 December 2026. Do not edit study.toml, cohort.json, protocol.lock.json, judges/prompts.py or categories.py. If a change is unavoidable, get approval, record a dated amendment in the implementation plan and state whether held-out results had been seen.
+- Never show judges or features the simulated-user instruction. It is for task grouping only. System prompts are constraints, not candidates.
+- Tune prompts only on the unannotated Magentic traces and experiments/dev. Ask before any full-dataset inference run.
 - Score the target step in a clipped three-step window. Verify each label is a distinct single token after the actual prompt prefix. Reverse label meanings in a control. Use conditional two-label probabilities. Invalid log odds equal the invalid logit minus the valid logit. Test a normalized entropy feature separately.
 - Combine structural features with log odds in a linear step score. Normalize across eligible steps within a trajectory. Fit weights with a trajectory-level loss. Calibrate selected-step confidence using inner out-of-fold predictions only. Never treat raw token probabilities as calibrated root-cause confidence.
 - Build every judge prompt through judges/prompts.py. It escapes control tokens such as `<|im_end|>` found in trace text. Keep the float32 output head in judges/mlx.py, since native bfloat16 logits create artificial ties.

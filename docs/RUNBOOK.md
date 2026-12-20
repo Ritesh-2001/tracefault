@@ -84,6 +84,24 @@ On the M6 the 27B run currently ends with a `stop:` line after the longest trace
 
 Record a safety stop as a feasibility limit for that size. Do not raise the limits just to get a result.
 
+## 6. Try prompts on development traces
+
+```sh
+uv run --no-sync python scripts/dev_prompts.py 9B \
+  --data ~/local-data/datasets/tracefault/agentrx \
+  --out ~/local-data/runs/tracefault/dev/9B.jsonl
+```
+
+Uses only the 14 unannotated Magentic traces and four invented retail failures. Expect lines like `9B wrong-count base: 7 of 8, intended 7`, meaning the model chose step 7, the last step is 8 and the planted error is at step 7. `intended None` means the trace has no label. Took about 7 minutes at 4B and 12 at 9B. For 27B add `--skip-windows --max-prompt-tokens 20000`, where `hardware_limit` marks skipped traces.
+
+## 7. Verify the frozen protocol
+
+```sh
+uv run --no-sync python scripts/freeze.py --data ~/local-data/datasets/tracefault/agentrx
+```
+
+Loads no model. Expect `protocol matches the freeze`, then 73, 73 and 66 full traces within the limits for 4B, 9B and 27B. Any other message means an input, prompt, setting or model file changed. Do not pass `--write`, which replaces the freeze.
+
 ## Not available yet
 
 There is no command that produces accuracy results. Arms A and C1–C3, calibration and stability checks belong to Weeks 2 and 3.

@@ -27,7 +27,13 @@ def reasons(traces, labels):
 def all_prompts(trajectory):
     rendered = [prompts.full_trace(trajectory)]
     for target, window in windows(trajectory):
-        rendered += [prompts.local_step(trajectory, window, target, s) for s in (False, True)]
+        rendered += [
+            prompts.local_step(trajectory, window, target, v, s)
+            for v in ("base", "format", "reword")
+            for s in (False, True)
+        ]
+        rendered.append(prompts.category(trajectory, window, target))
+        rendered.append(prompts.verbal_confidence(trajectory, window, target))
     return json.dumps(rendered)
 
 
@@ -43,10 +49,12 @@ def test_join_uses_root_failure_not_first_failure(records):
 
 def test_observations_are_preserved(records):
     fee, answer = join(*records, "demo").trajectories
-    assert fee.task == "Refund the late fee on account 7."
+    assert fee.task == "Please refund my late fee."
+    assert fee.constraints == "Only refund fees under $20."
+    assert fee.steps[0].number == 2
     assert answer.task.startswith("How many moons")
-    assert fee.steps[2].tool_calls[0].arguments == '{"account": 7'
-    assert fee.steps[4].tool_calls[0].arguments == {"account": 7}
+    assert fee.steps[1].tool_calls[0].arguments == '{"account": 7'
+    assert fee.steps[3].tool_calls[0].arguments == {"account": 7}
     assert answer.steps[1].role == "WebSurfer" and not answer.steps[1].tool_calls
 
 
@@ -55,11 +63,11 @@ def test_labels_never_reach_judge_inputs(records):
     before = join(traces, labels, "demo")
     changed = copy.deepcopy(labels)
     for label in changed:
-        label["failures"][0]["failure_category"] = "Changed"
-        label["failures"][-1]["step_number"] = 1
+        label["failures"][-1]["failure_category"] = "Inconclusive"
+        label["failures"][-1]["step_number"] = 2
         label["failure_summary"] = "Changed"
     after = join(traces, changed, "demo")
-    assert [g.number for g in after.gold] == [1, 1]
+    assert [g.number for g in after.gold] == [2, 2]
     for old, new in zip(before.trajectories, after.trajectories, strict=True):
         assert old.input_hash() == new.input_hash()
         assert all_prompts(old) == all_prompts(new)
@@ -80,11 +88,13 @@ def test_labels_stored_inside_the_trace_record_are_ignored(records):
         (lambda r: r.update(root_cause=None, root_cause_failure_id=None), "missing_root_cause"),
         (lambda r: r["failures"].pop(), "unknown_root_failure"),
         (lambda r: r["failures"][0].update(failure_id="2"), "ambiguous_root_failure"),
-        (lambda r: r["failures"][1].update(step_number=99), "root_step_not_in_trace"),
+        (lambda r: r["failures"][1].update(step_number=99), "root_step_not_eligible"),
         (lambda r: r["failures"][1].update(step_number=7.5), "malformed_step_number"),
         (lambda r: r["failures"][1].update(step_number=True), "malformed_step_number"),
         (lambda r: r["failures"][1].pop("failure_category"), "missing_category"),
         (lambda r: r.update(failures=None), "malformed_failures"),
+        (lambda r: r["failures"][1].update(step_number=1), "root_step_not_eligible"),
+        (lambda r: r["failures"][1].update(failure_category="New"), "unknown_category"),
     ],
 )
 def test_bad_annotations_are_rejected(records, change, reason):
@@ -129,7 +139,7 @@ def test_gaps_keep_original_numbers(records):
     data = join(traces, labels, "demo")
     trajectory = data.trajectories[0]
     assert data.gold[0].number == 60
-    assert trajectory.position(60) == 7
+    assert trajectory.position(60) == 6
     assert trajectory.steps[trajectory.position(60) - 1].number == 60
     with pytest.raises(KeyError):
         trajectory.position(7)
@@ -165,7 +175,7 @@ def test_text_before_embedded_calls_is_kept(records):
     traces, labels = released(records)
     sub = traces[0]["steps"][4]["substeps"][0]
     sub["content"] = "Trying again.\n\n" + sub["content"]
-    step = join(traces, labels, "demo").trajectories[0].steps[4]
+    step = join(traces, labels, "demo").trajectories[0].steps[3]
     assert step.content == "Trying again." and step.tool_calls[0].name == "get_fee"
 
 
@@ -173,7 +183,7 @@ def test_text_before_embedded_calls_is_kept(records):
 def test_other_arrays_stay_text(records, text):
     traces, labels = released(records)
     traces[0]["steps"][4]["substeps"][0]["content"] = text
-    step = join(traces, labels, "demo").trajectories[0].steps[4]
+    step = join(traces, labels, "demo").trajectories[0].steps[3]
     assert (step.content, step.tool_calls) == (text, [])
 
 
@@ -217,9 +227,32 @@ def test_similar_tasks_are_linked_through_a_third():
     assert groups["a"] == groups["b"] == groups["c"] == "x/a"
 
 
+def test_hidden_instruction_is_kept_for_grouping_only(records):
+    data = join(*records, "demo")
+    secret = "Refund the late fee on account 7."
+    assert data.hidden_instructions == {"late-fee": secret}
+    assert secret not in all_prompts(data.trajectories[0])
+    assert secret not in data.trajectories[0].model_dump_json()
+
+
+def test_system_prompts_are_never_candidates(records):
+    traces, labels = records
+    traces[0]["traj"][3]["role"] = "system"
+    trajectory = join(traces, labels, "demo").trajectories[0]
+    assert trajectory.candidates == [2, 3, 5, 6, 7, 8]
+    assert [target for target, _ in windows(trajectory)] == trajectory.candidates
+
+
+def test_unlabelled_traces_are_kept_apart(records):
+    traces, labels = records
+    data = join(traces, labels[:1], "demo")
+    assert [t.trajectory_id for t in data.unlabelled] == ["final-answer"]
+    assert [t.trajectory_id for t in data.trajectories] == ["late-fee"]
+
+
 def test_manifest_holds_no_trace_text():
     manifest = build(TRACES, LABELS, "demo", "fixture")
     assert (manifest["usable"], manifest["groups"], manifest["rejected"]) == (2, 2, {})
-    assert [e["steps"] for e in manifest["entries"]] == [8, 3]
+    assert [e["steps"] for e in manifest["entries"]] == [7, 3]
     text = json.dumps(manifest)
     assert "SECRET" not in text and "late fee" not in text and "Adherence" not in text

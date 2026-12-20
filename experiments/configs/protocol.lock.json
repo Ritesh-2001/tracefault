@@ -1,0 +1,34 @@
+{
+ "models": {
+  "4B": {
+   "config.json": "f3efc81b2ea8d96a45301037d3ccccbcccdef44a961845c87f286aaddbc6eaaa",
+   "tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+   "chat_template.jinja": "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"
+  },
+  "9B": {
+   "config.json": "a96942cb6a8a1d3f1d17514d81a1925d04362a6a3233b389d13012211baaa9f8",
+   "tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+   "chat_template.jinja": "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"
+  },
+  "27B": {
+   "config.json": "49273fc4415541a0b888f295205c3073f6b3fa06fef08fb97276953feb86968f",
+   "tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
+   "chat_template.jinja": "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"
+  }
+ },
+ "files": {
+  "experiments/configs/study.toml": "3807df403fd4a9b1effc78fb93f55bfcb363baa6f173f427347ceb6c5f931a7e",
+  "experiments/configs/cohort.json": "63267cb9304693131a5232f2521e0440f044b57b8da7a60df1aad4d924eaa4c9"
+ },
+ "prompts": {
+  "full_trace/base": "bda7769213ec44ff182bf770f0d990dc08148309e55629be539702654b3313f7",
+  "full_trace/format": "049f4e43a2c2928d23e6e77a1be5ed77658edd6afff8947c2d4239b26fede39e",
+  "full_trace/reword": "05f86463696a1308875097127530a42159b5b46e533897470a7f474bf6263bf1",
+  "local_step/base": "bc3c7572ba2caab1524abab88f4cfb2da3ce3b46dba1b18ebf3e5facbe89b1da",
+  "local_step/format": "1587a7a88694a94769f586adc621a8fae3a421aa414ee1aa179633c12643c54b",
+  "local_step/reword": "8f3da72c7146e70e89298c47463d03ef3e6d213457dceae6a4b5529420a0fc7d",
+  "category/base": "626715118004b78baea8c8e7435499a589a8c3a61e4e5c0919296d5c118fb3cc",
+  "verbal_confidence/base": "531098fc0df05f489d05341b48db650eab03932819bef7d5581d211152954667"
+ },
+ "categories": "76e19c188cf947e6b6f5fe66b2b2f0f4fc1920bfad90ece055d4a330d4234773"
+}

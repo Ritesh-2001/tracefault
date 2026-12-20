@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from tracefault.schemas import (
+    Category,
     JudgeError,
     LabelLogits,
     Selection,
@@ -17,9 +18,10 @@ from tracefault.schemas import (
 )
 
 from . import prompts
+from .prompts import Variant
 
 PREFILL = 2048
-FULL_TRACE_OUTPUT = 64
+MAX_OUTPUT = 64
 
 
 class Runtime(Protocol):
@@ -110,20 +112,28 @@ class MLXRuntime:
         )
 
 
-def parse_selection(text: str, allowed: set[int]) -> Selection | JudgeError:
-    """Accept one JSON object with a listed step. Never repair a bad reply."""
+def parse_object(text: str) -> dict[str, Any] | None:
+    """Accept exactly one JSON object. Never repair a bad reply."""
     try:
         reply: Any = json.loads(text)
     except ValueError:
-        reply = None
-    if not isinstance(reply, dict):
+        return None
+    return reply if isinstance(reply, dict) else None
+
+
+def percent(raw: Any) -> float | None:
+    usable = type(raw) in (int, float) and math.isfinite(raw) and 0 <= raw <= 100
+    return raw / 100 if usable else None
+
+
+def parse_selection(text: str, allowed: set[int]) -> Selection | JudgeError:
+    reply = parse_object(text)
+    if reply is None:
         return JudgeError(code="invalid_json")
     number = reply.get("step")
     if type(number) is not int or number not in allowed:
         return JudgeError(code="unknown_step")
-    raw = reply.get("confidence")
-    usable = type(raw) in (int, float) and math.isfinite(raw) and 0 <= raw <= 100
-    return Selection(number=number, confidence=raw / 100 if usable else None)
+    return Selection(number=number, confidence=percent(reply.get("confidence")))
 
 
 class LocalJudge:
@@ -131,7 +141,7 @@ class LocalJudge:
 
     def __init__(self, runtime: Runtime, max_prompt_tokens: int | None = None):
         self.runtime = runtime
-        self.limit = min(max_prompt_tokens or runtime.context, runtime.context)
+        self.hardware_limit = max_prompt_tokens
 
     def prepare(self, messages, reserve: int) -> tuple[str, list[int]] | JudgeError:
         for message in messages:
@@ -139,23 +149,62 @@ class LocalJudge:
                 return JudgeError(code="control_token")
         prompt = self.runtime.render(messages)
         ids = self.runtime.encode(prompt)
-        if len(ids) + reserve > self.limit:
-            return JudgeError(
-                code="context_exceeded",
-                detail=f"{len(ids)} prompt + {reserve} output tokens > {self.limit}",
-                usage=Usage(prompt_tokens=len(ids)),
-            )
+        for code, size, limit in (
+            ("context_exceeded", len(ids) + reserve, self.runtime.context),
+            ("hardware_limit", len(ids), self.hardware_limit),
+        ):
+            if limit is not None and size > limit:
+                return JudgeError(
+                    code=code, detail=f"{size} > {limit}", usage=Usage(prompt_tokens=len(ids))
+                )
         return prompt, ids
 
-    def select(self, trajectory: Trajectory) -> Selection | JudgeError:
-        prepared = self.prepare(prompts.full_trace(trajectory), FULL_TRACE_OUTPUT)
+    def ask(self, messages) -> tuple[str, Usage] | JudgeError:
+        prepared = self.prepare(messages, MAX_OUTPUT)
         if isinstance(prepared, JudgeError):
             return prepared
-        text, stopped, usage = self.runtime.generate(prepared[1], FULL_TRACE_OUTPUT)
-        if not stopped:
-            return JudgeError(code="truncated_output", usage=usage)
-        result = parse_selection(text, {s.number for s in trajectory.steps})
-        return result.model_copy(update={"usage": usage})
+        text, stopped, usage = self.runtime.generate(prepared[1], MAX_OUTPUT)
+        return (text, usage) if stopped else JudgeError(code="truncated_output", usage=usage)
+
+    def select(
+        self, trajectory: Trajectory, variant: Variant = "base"
+    ) -> Selection | JudgeError:
+        reply = self.ask(prompts.full_trace(trajectory, variant))
+        if isinstance(reply, JudgeError):
+            return reply
+        result = parse_selection(reply[0], set(trajectory.candidates))
+        return result.model_copy(update={"usage": reply[1]})
+
+    def classify(
+        self, trajectory: Trajectory, window: tuple[Turn, ...], target: int
+    ) -> Category | JudgeError:
+        reply = self.ask(prompts.category(trajectory, window, target))
+        if isinstance(reply, JudgeError):
+            return reply
+        text, usage = reply
+        parsed = parse_object(text)
+        if parsed is None:
+            return JudgeError(code="invalid_json", usage=usage)
+        number = parsed.get("category")
+        if type(number) is not int or not 1 <= number <= len(prompts.CATEGORIES):
+            return JudgeError(code="unknown_category", usage=usage)
+        return Category(name=prompts.CATEGORIES[number - 1], usage=usage)
+
+    def confidence(
+        self, trajectory: Trajectory, window: tuple[Turn, ...], target: int
+    ) -> Selection | JudgeError:
+        """Ask for verbal confidence in a step that was already selected."""
+        reply = self.ask(prompts.verbal_confidence(trajectory, window, target))
+        if isinstance(reply, JudgeError):
+            return reply
+        text, usage = reply
+        parsed = parse_object(text)
+        if parsed is None:
+            return JudgeError(code="invalid_json", usage=usage)
+        value = percent(parsed.get("confidence"))
+        if value is None:
+            return JudgeError(code="bad_confidence", usage=usage)
+        return Selection(number=target, confidence=value, usage=usage)
 
     def label_ids(self, prompt: str, ids: list[int]) -> list[int]:
         """Check that A and B each add one distinct token to this exact prompt."""
@@ -174,9 +223,10 @@ class LocalJudge:
         trajectory: Trajectory,
         window: tuple[Turn, ...],
         target: int,
+        variant: Variant = "base",
         swap_labels: bool = False,
     ) -> LabelLogits | JudgeError:
-        messages = prompts.local_step(trajectory, window, target, swap_labels)
+        messages = prompts.local_step(trajectory, window, target, variant, swap_labels)
         prepared = self.prepare(messages, 1)
         if isinstance(prepared, JudgeError):
             return prepared

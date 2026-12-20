@@ -4,7 +4,7 @@
 
 TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study combines structural checks with local Qwen3.5 judges at 4B and 9B. A 27B judge reads the full trace for comparison. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
 
-**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. Learned rankings, category predictions and stability checks are planned. There are no benchmark results yet.
+**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. The [protocol](docs/IMPLEMENTATION.md#frozen-protocol) is frozen, with hashes that tests check. Learned rankings, category predictions and stability checks are planned. There are no benchmark results yet.
 
 ## Where TraceFault fits
 
@@ -73,7 +73,8 @@ Optional extensions include Who&When after license and label review, synthetic L
 ### Evaluation decisions
 
 - Keep each trajectory and all its variants together across five outer folds. Tune within training folds. Report held-out Step@1, Step@±1, category macro-F1 and paired bootstrap intervals by trajectory.
-- Before viewing results, justify a non-inferiority margin for C2 at 9B minus D at 27B. Five percentage points is a candidate. If the interval crosses the margin, report an inconclusive comparison.
+- Report C2 at 9B minus D at 27B as an effect estimate with a 95% paired task-group bootstrap interval. The five-point margin is a secondary reading, and 73 traces may not settle it. Never describe an inconclusive result as equivalence.
+- Report accuracy on traces both arms completed, accuracy over all 73 with failures counted as misses, and completion rates. Keep resource failures separate from invalid replies.
 - Compare confidence in the selected step with exact correctness using ECE and reliability plots. Compare verbalized confidence and calibrated probabilities for the same target.
 - Test four shared variants per trajectory plus a label swap for binary judges. Report flip rates separately for reruns and changed prompts. Use a generalizability coefficient only with a justified variance model for a defined outcome.
 - Break down errors by trace length, relative position and distance from the final step. Record coverage and exclusions. Keep a separate analysis for truncated inputs.
@@ -89,7 +90,7 @@ uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
 ```
 
-The optional `synthetic` extra adds LangGraph. Use `uv run --no-sync` after syncing extras to keep that environment unchanged. See [AGENTS.md](AGENTS.md) for the experiment protocol and [study.toml](experiments/configs/study.toml) for proposed settings.
+The optional `synthetic` extra adds LangGraph. Use `uv run --no-sync` after syncing extras to keep that environment unchanged. See [AGENTS.md](AGENTS.md) for the experiment protocol and [study.toml](experiments/configs/study.toml) for the frozen settings.
 
 ### Optional model download (about 25 GB)
 

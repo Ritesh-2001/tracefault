@@ -1,6 +1,6 @@
 # TraceFault implementation plan
 
-**Design draft · 19 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are a draft. This document defines intended behavior and acceptance tests. See [Week 1 status](#week-1-status) for what exists today.
+**Design draft · 19 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are frozen. This document defines intended behavior and acceptance tests. See [Week 1 status](#week-1-status) for what exists today.
 
 ## What would count as success?
 
@@ -38,7 +38,7 @@ C3 only changes C2's reported confidence. Its step, category and flip rate must 
 
 ### Week 1 status
 
-Updated 20 December 2026. The exit check passes on invented fixtures and the loader works on the real release. Only the freeze remains. See the [runbook](RUNBOOK.md) for commands.
+Updated 20 December 2026. The exit check passes on invented fixtures and the loader works on the real release. The protocol is frozen. See the [runbook](RUNBOOK.md) for commands.
 
 | Item | State |
 | --- | --- |
@@ -47,7 +47,7 @@ Updated 20 December 2026. The exit check passes on invented fixtures and the loa
 | 3. Validation | Manifest and rejection codes implemented. Prompts and input hashes stay identical when labels change. The same test for feature vectors belongs to Week 2. |
 | 4. Model boundary | Full-trace and per-step judges implemented. Category prediction has an interface only. |
 | 5. Pilot | Run on invented and real traces. D completes the longest trace only with heavy swapping. |
-| 6. Freeze | Not started. Prompts are drafts. |
+| 6. Freeze | Done on 20 December 2026, before any held-out prediction was scored |
 
 **Cohort**
 
@@ -59,15 +59,6 @@ Updated 20 December 2026. The exit check passes on invented fixtures and the loa
 - Step numbers start at one in both domains. Eleven root-cause labels were read beside their steps and matched. Prompts were not changed afterwards.
 - The 14 unannotated traces can serve as prompt development examples without touching the test cohort.
 - Tasks sharing at least 35% of their words are grouped, including through a third task. The threshold was chosen from task text alone.
-
-**Decide before the freeze**
-
-- Revisit the five-point margin. With 73 traces the paired interval may be too wide to settle it.
-- Set which steps can be selected. Some retail failures are attributed to the user, so excluding user steps would make those labels unreachable.
-- Decide whether judges should see the retail simulated-user instruction, which the loader uses as the task. The agent may never have seen it.
-- Retail policy text arrives as a system step. The separate constraints field stays empty for now.
-- Reconcile category names that differ between domains, such as "Instruction Adherence Failure" and "Instruction/Plan Adherence Failure".
-- Set the policy for D on the longest traces. Eleven traces exceed 31,142 tokens.
 
 **Findings**
 
@@ -104,6 +95,59 @@ Updated 20 December 2026. The exit check passes on invented fixtures and the loa
 
 These are warm single runs with other apps open and 2 to 3 GB of swap already in use, so treat them as rough. Every reply was valid. B fits comfortably at both small sizes. D handled the 90th percentile trace but exceeded the 512 MB swap limit on the longest one. Repeat that trace with other apps closed before relying on D above about 40,000 tokens.
 
+## Frozen protocol
+
+Frozen on 20 December 2026. The pilot ran three held-out traces for speed and kept no verdicts, so no held-out accuracy had been seen. Settings are in [study.toml](../experiments/configs/study.toml), folds and prompt lengths in [cohort.json](../experiments/configs/cohort.json), and hashes in [protocol.lock.json](../experiments/configs/protocol.lock.json). A test fails if any of them change.
+
+**Inputs**
+
+- Every step except a system prompt can be selected. Original step numbers are kept.
+- The retail policy is identical in all 29 traces. It is shared constraints for both full-trace and local judges.
+- The task shown to judges is the first user message, which is what the agent received.
+- The retail simulated-user instruction is stored apart and used only to group tasks. AgentRx's own pipeline includes it, so results are not directly comparable with theirs.
+
+**Primary analysis**
+
+- C2.9B minus D.27B on exact step, as an estimate with a 95% paired bootstrap interval. Resample task groups within each domain 10,000 times.
+- Report three views: traces both arms completed, all 73 with failures as misses, and completion rates.
+- The five-point margin is a secondary interpretation. Do not claim equivalence.
+
+**Failures**
+
+| Kind | Codes | Matched cohort | All 73 |
+| --- | --- | --- | --- |
+| Resource | context_exceeded, hardware_limit, resource_abort | Excluded and counted | Miss |
+| Invalid reply | invalid_json, unknown_step, truncated_output | Included as a miss | Miss |
+
+D accepts prompts up to 40,000 tokens, rounded from the 39,883-token trace that ran safely in the pilot. That keeps 66 of 73 traces. All seven exclusions are long Magentic traces, so the matched cohort favours shorter runs and the all-73 view penalizes D. Report both. B accepts up to 90,000 tokens and covers all 73. If swap grows by more than 2,048 MB for three checks in a row, stop the run. After two such attempts, record `resource_abort`.
+
+**Categories**
+
+Both domains map to the ten published AgentRx categories. Planning/query drift covers Instruction/Plan Adherence Failure and Intent-Plan Misalignment. Tool/retrieval error covers Invalid Invocation, Misinterpretation of Tool Output and System Failure. The other five are unmapped. AgentRx has no native category for loops or final-answer errors, so those two labels cannot be scored on this dataset.
+
+**What development runs showed**
+
+Prompts were tried once on the 14 unannotated Magentic traces and four invented retail failures, then frozen unchanged. No task there shares more than 27% of its words with a held-out task.
+
+- All full-trace replies that ran were valid at every size.
+- The local prompt has a strong letter bias at 4B. It scored every step invalid in the base label order and 10% of steps in the swapped order. Ranking within a trace cancels a constant bias, but raw verdicts mean nothing. Averaging both orders is a preregistered diagnostic.
+- Verbal confidence was 0.95 or 1.0 in every case, so expect poor calibration.
+
+**Estimated workload** from frozen prompt lengths and measured speeds
+
+| Work | 4B | 9B | 27B |
+| --- | ---: | ---: | ---: |
+| One full-trace pass | 0.3 h | 0.4 h | 0.9 h |
+| One sliding-window pass (3,236 windows) | 0.8 h | 1.4 h | none |
+| Base run | 1.1 h | 1.8 h | 0.9 h |
+| Base run plus all perturbations | 6.3 h | 10.6 h | 4.5 h |
+
+The base run takes about 4 hours and the full study about 21 hours, before category and verbal-confidence calls. The cache should stay under 50 MB because it stores scores and short replies, not trace text. Decide how much of the perturbation workload to run before looking at base accuracy.
+
+**Optional sensitivity analysis**
+
+Rerun C2.9B and D.27B on the 29 retail traces with the simulated-user instruction as the task. Label it privileged information and keep it out of the headline results.
+
 ## Week 2 — Implement the comparisons
 
 - **A, structural only.** Keep exact repeats, empty output and exit status. Add schema checks only where schemas exist. Compare canonical tool and argument tokens with earlier calls using maximum Jaccard similarity. Measure stagnation as one minus the fraction of distinct output tokens unseen in previous outputs. Handle empty outputs separately. Use explicit missing indicators for unavailable values. Restrict retrieval scores to traces that supply them. Learn a smoothed relative-position prior from training groups only. Include a position-only diagnostic and rerun without the prior.
@@ -119,7 +163,7 @@ These are warm single runs with other apps open and 2 to 3 GB of swap already in
 1. Use five grouped outer folds where group counts permit. Keep related tasks, variants and injected failures together. Fit transformations, priors, tuning and calibration inside training groups. Save split IDs and one held-out prediction per arm and trace. Never treat variants as extra independent samples.
 2. Compare the baseline with two fresh reruns, a formatting change, a paraphrase and a binary label swap. Apply swaps only where binary labels exist. Compare systems on shared perturbations only. Record decoding parameters. Bypass prediction caches for reruns. Report changed selections and invalid replies separately. Use a G-coefficient only after defining a meaningful outcome and variance components. Raw step IDs across unrelated traces are unsuitable.
 3. For each selected step, run the same separate classifier with the dataset's allowed categories. Report native macro-F1 with the gold step and with the predicted step, plus joint step-and-category correctness. Publish a reviewed mapping to planning/query drift, tool/retrieval error, loop and final-answer error. Record unmapped labels.
-4. Calculate exact step and within one ordered position. Break down by length, distance to final step, domain and gold category. Compare predicted and gold relative positions to measure bias. Include sample counts. Use paired group bootstrap intervals. For a prespecified margin m, claim non-inferiority only if the lower confidence bound for C2 minus D exceeds −m. Five percentage points is provisional. A wide interval can leave the question unresolved.
+4. Calculate exact step and within one ordered position. Break down by length, distance to final step, domain and gold category. Compare predicted and gold relative positions to measure bias. Include sample counts. Use paired group bootstrap intervals. For a prespecified margin m, claim non-inferiority only if the lower confidence bound for C2 minus D exceeds −m. The margin is five percentage points and is a secondary interpretation. A wide interval can leave the question unresolved.
 5. Compare mean squared confidence error and ECE using five fixed equal-width bins with counts. Record coverage for missing confidence. Report end-to-end time, calls, input tokens and peak memory, separating cold load, warm inference and cached runs.
 6. Cache logits and predictions locally using input hash, model revision, tokenizer, prompt, decoding parameters, window, seed, label order and variant. Include fold and fitted artifact hash for learned outputs. Save incremental results so interrupted runs resume without double counting.
 

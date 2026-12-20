@@ -1,5 +1,6 @@
-# Draft only. Freeze before running the evaluation.
-phase = "design"
+# Frozen protocol. protocol.lock.json and tests detect any edit. Record later changes as amendments.
+phase = "frozen"
+frozen_on = "2026-12-20"
 dataset = "AgentRx"
 arms = ["A", "B", "C1", "C2", "C3", "D"]
 primary_comparison = ["C2.9B", "D.27B"]
@@ -12,11 +13,72 @@ window_radius = 1
 variants = ["rerun_1", "rerun_2", "format", "reword"]
 binary_only_variants = ["swap_labels"]
 
+[data]
+revision = "88e871fecb58b2d090449f37ec80b8865594e0b5"
+similar_task_jaccard = 0.35
+candidates = "all steps except system prompts"
+task = "first user message"
+hidden_instructions = "task grouping only"
+
+[data.domains.tau_retail]
+trajectories = "tau_retail_dataset.jsonl"
+annotations = "tau_retail.jsonl"
+
+[data.domains.magentic_one]
+trajectories = "magentic_dataset.jsonl"
+annotations = "magentic_one.jsonl"
+
+[analysis]
+report_first = "paired effect estimate with interval"
+interval = 0.95
+bootstrap_resamples = 10000
+bootstrap_unit = "task group, resampled within domain"
+margin = 0.05
+margin_role = "secondary interpretation only"
+cohorts = ["matched traces completed by both arms", "all 73 with failures counted as misses"]
+ece_bins = 5
+
+[ranking]
+loss = "softmax negative log likelihood of the gold step, one term per trace"
+features = [
+  "repeated_call", "malformed_arguments", "empty_output", "error_output", "nonzero_status",
+  "call_similarity", "call_missing", "text_similarity", "stagnation", "output_missing",
+  "is_user", "is_tool", "position_prior",
+]
+judge_feature = "log_odds"
+diagnostics = ["position_only", "without_position_prior", "with_entropy", "label_averaged_log_odds"]
+l2_grid = [0.01, 0.1, 1.0, 10.0]
+l2_selection = "lowest mean inner held-out loss, larger penalty on ties"
+inner_folds = "leave out each remaining outer fold in turn"
+position_bins = 10
+position_smoothing = 1.0
+ties = "earliest position, recorded"
+
+[calibration]
+method = "sigmoid on the logit of the top-step probability"
+penalty = 1.0
+fit_on = "inner out-of-fold C2 predictions"
+single_class = "report C3 confidence as unavailable"
+
+[limits]
+max_memory_gb = 24.0
+max_swap_growth_mb = 2048.0
+swap_checks = 3
+swap_check_seconds = 5
+attempts = 2
+# Resource failures and invalid outputs both count as misses over all 73 traces. Only completed
+# traces enter a matched cohort. An invalid output is a completed, incorrect trace.
+resource_codes = ["context_exceeded", "hardware_limit", "resource_abort"]
+
 [inference]
 allow_patterns = ["*.safetensors", "*.json", "*.jinja", "*.model", "*.txt"]
 bits = 4
 batch_size = 1
 enable_thinking = false
+decoding = "greedy"
+max_output_tokens = 64
+prefill_step = 2048
+category_judge = "9B"
 local_files_only = true
 
 # A runs once per training fold without a model.
@@ -24,16 +86,19 @@ local_files_only = true
 id = "mlx-community/Qwen3.5-4B-4bit"
 revision = "0e7ffd5c629ef7719d4cbc04069232580bfa9d9c"
 arms = ["B", "C1", "C2", "C3"]
+max_prompt_tokens = 90000
 role = "secondary"
 
 [models."9B"]
 id = "mlx-community/Qwen3.5-9B-4bit"
 revision = "8b2b98c00a6b4d291155e4890773ca8f769aee53"
 arms = ["B", "C1", "C2", "C3"]
+max_prompt_tokens = 90000
 role = "primary"
 
 [models."27B"]
 id = "mlx-community/Qwen3.5-27B-4bit"
 revision = "45797d2985a12c55e6473686e9ea91b95e959553"
 arms = ["D"]
+max_prompt_tokens = 40000
 role = "reference"
