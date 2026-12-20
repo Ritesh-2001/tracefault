@@ -2,7 +2,7 @@
 
 Keep the scope focused on small language model (SLM) root-cause localization. Use the three pinned Qwen3.5 4-bit snapshots in experiments/configs/study.toml. C2 at 9B vs full-trace 27B is primary. Repeat B and C1–C3 at 4B for secondary scaling analysis. Fit A once per fold. For every predicted step report stability as unchanged checks over completed checks, disclose missing checks and mark unmeasured stability explicitly. Keep this separate from confidence and correctness.
 
-Read README.md and [the implementation plan](docs/IMPLEMENTATION.md) first. CLAUDE.md imports this file. Keep both the roadmap and implemented behavior accurate. The package currently audits structural signals only. No model or benchmark has been evaluated.
+Read README.md and [the implementation plan](docs/IMPLEMENTATION.md) first. CLAUDE.md imports this file. Keep both the roadmap and implemented behavior accurate. The CLI audits structural signals only. The library also has an AgentRx loader and MLX judges for full-trace selection and per-step logits. No benchmark has been evaluated, and the loader is unverified against the gated files.
 
 ## Working rules
 
@@ -22,6 +22,8 @@ Run from the repository root.
     uv run --no-sync ruff format --check .
     uv build
     uv run --no-sync python scripts/check_mlx.py  # offline, Metal only
+    TRACEFAULT_METAL=4B uv run --no-sync pytest -q tests/test_metal.py  # one size at a time
+    uv run --no-sync python scripts/pilot.py 4B  # invented traces, run alone
 
 Core-only installs use uv sync --locked. Keep tests offline and cross-platform. Use fake judges in unit tests and gate real Metal tests behind explicit opt-in.
 
@@ -37,6 +39,7 @@ Core-only installs use uv sync --locked. Keep tests offline and cross-platform. 
 - The study TOML is a draft protocol, not an active runner. Freeze prompts, splits, revisions, eligibility rules and the primary comparison before inspecting held-out outcomes.
 - Score the target step in a clipped three-step window. Verify each label is a distinct single token after the actual prompt prefix. Reverse label meanings in a control. Use conditional two-label probabilities. Invalid log odds equal the invalid logit minus the valid logit. Test a normalized entropy feature separately.
 - Combine structural features with log odds in a linear step score. Normalize across eligible steps within a trajectory. Fit weights with a trajectory-level loss. Calibrate selected-step confidence using inner out-of-fold predictions only. Never treat raw token probabilities as calibrated root-cause confidence.
+- Build every judge prompt through judges/prompts.py. It escapes control tokens such as `<|im_end|>` found in trace text. Keep the float32 output head in judges/mlx.py, since native bfloat16 logits create artificial ties.
 - Group by original trajectory or shared source task. Fit preprocessing, priors, hyperparameters and calibration without outer-test examples. Keep every perturbation in its parent fold. Bootstrap paired differences at the group level.
 - Measure Step@±1 by ordered index. A separate constrained pass predicts the native category at the selected step. Report end-to-end and gold-step diagnostic results separately. Document the mapping to planning/query drift, tool/retrieval error, loop and final-answer error, including unmapped cases.
 - Cache by input hash, model and tokenizer revisions, quantization, prompt template, label order, window, perturbation and seed. Bypass cached predictions for independent reruns. Record software versions, latency, peak memory and run IDs. Distinguish cache hits from fresh inference.

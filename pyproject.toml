@@ -21,5 +21,8 @@ synthetic = ["langgraph"]
 [dependency-groups]
 dev = ["pytest>=8", "ruff"]
 
+[tool.pytest.ini_options]
+markers = ["metal: loads a cached model on Apple Silicon, enabled by TRACEFAULT_METAL=<size>"]
+
 [tool.ruff]
 line-length = 96

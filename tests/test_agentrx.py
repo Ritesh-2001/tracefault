@@ -1,0 +1,151 @@
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from tracefault.judges import prompts
+from tracefault.judges.base import windows
+from tracefault.loaders.agentrx import join, read_records
+from tracefault.loaders.manifest import build
+
+FIXTURES = Path(__file__).parent / "fixtures"
+TRACES = FIXTURES / "agentrx_trajectories.jsonl"
+LABELS = FIXTURES / "agentrx_annotations.jsonl"
+
+
+@pytest.fixture
+def records():
+    return read_records(TRACES), read_records(LABELS)
+
+
+def reasons(traces, labels):
+    return [r.reason for r in join(traces, labels, "demo").rejections]
+
+
+def all_prompts(trajectory):
+    rendered = [prompts.full_trace(trajectory)]
+    for target, window in windows(trajectory):
+        rendered += [prompts.local_step(trajectory, window, target, s) for s in (False, True)]
+    return json.dumps(rendered)
+
+
+def test_join_uses_root_failure_not_first_failure(records):
+    data = join(*records, "demo")
+    assert not data.rejections
+    fee, answer = data.gold
+    # Step 3 failed and was retried successfully. The unrecovered error is step 7.
+    assert (fee.number, fee.category) == (7, "Instruction/Plan Adherence Failure")
+    # The final answer is the last step, and integer and string failure IDs match.
+    assert answer.number == len(data.trajectories[1].steps) == 3
+
+
+def test_observations_are_preserved(records):
+    fee, answer = join(*records, "demo").trajectories
+    assert fee.task == "Refund the late fee on account 7."
+    assert answer.task.startswith("How many moons")
+    assert fee.steps[2].tool_calls[0].arguments == '{"account": 7'
+    assert fee.steps[4].tool_calls[0].arguments == {"account": 7}
+    assert answer.steps[1].role == "WebSurfer" and not answer.steps[1].tool_calls
+
+
+def test_labels_never_reach_judge_inputs(records):
+    traces, labels = records
+    before = join(traces, labels, "demo")
+    changed = copy.deepcopy(labels)
+    for label in changed:
+        label["failures"][0]["failure_category"] = "Changed"
+        label["failures"][-1]["step_number"] = 1
+        label["failure_summary"] = "Changed"
+    after = join(traces, changed, "demo")
+    assert [g.number for g in after.gold] == [1, 1]
+    for old, new in zip(before.trajectories, after.trajectories, strict=True):
+        assert old.input_hash() == new.input_hash()
+        assert all_prompts(old) == all_prompts(new)
+        assert "SECRET" not in all_prompts(old) + old.model_dump_json()
+
+
+def test_labels_stored_inside_the_trace_record_are_ignored(records):
+    traces, labels = records
+    traces[0].update(labels[0])
+    traces[0]["traj"][2]["step_reason"] = "SECRET_REASON"
+    assert "SECRET" not in join(traces, labels, "demo").trajectories[0].model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda r: r.update(root_cause_failure_id="1"), "conflicting_root_cause"),
+        (lambda r: r.update(root_cause=None, root_cause_failure_id=None), "missing_root_cause"),
+        (lambda r: r["failures"].pop(), "unknown_root_failure"),
+        (lambda r: r["failures"][0].update(failure_id="2"), "ambiguous_root_failure"),
+        (lambda r: r["failures"][1].update(step_number=99), "root_step_not_in_trace"),
+        (lambda r: r["failures"][1].update(step_number=7.5), "malformed_step_number"),
+        (lambda r: r["failures"][1].update(step_number=True), "malformed_step_number"),
+        (lambda r: r["failures"][1].pop("failure_category"), "missing_category"),
+        (lambda r: r.update(failures=None), "malformed_failures"),
+    ],
+)
+def test_bad_annotations_are_rejected(records, change, reason):
+    traces, labels = records
+    change(labels[0])
+    data = join(traces, labels, "demo")
+    assert [r.reason for r in data.rejections] == [reason]
+    assert [t.trajectory_id for t in data.trajectories] == ["final-answer"]
+
+
+def test_unmatched_and_duplicate_records(records):
+    traces, labels = records
+    assert reasons(traces, labels[:1]) == ["missing_annotation"]
+    assert reasons(traces[:1], labels) == ["missing_trajectory"]
+    assert reasons(traces + traces[:1], labels) == ["duplicate_trajectory"] * 2
+    assert reasons(traces, labels + labels[:1]) == ["duplicate_annotation"]
+    assert reasons(traces, labels + [{"failures": []}]) == ["missing_id"]
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda r: r.pop("trajectory_id"), "missing_id"),
+        (lambda r: r.update(traj=[]), "missing_events"),
+        (lambda r: r.update(traj=["text"]), "malformed_event"),
+        (lambda r: r["traj"][2].update(tool_calls=[{"id": "c"}]), "malformed_tool_call"),
+        (lambda r: r["traj"][0].update(index=0), "incomplete_step_numbers"),
+        (lambda r: [e.update(index=1) for e in r["traj"]], "unordered_steps"),
+    ],
+)
+def test_bad_trajectories_are_rejected(records, change, reason):
+    traces, labels = records
+    change(traces[0])
+    assert reason in reasons(traces, labels)
+
+
+def test_gaps_keep_original_numbers(records):
+    traces, labels = records
+    for i, event in enumerate(traces[0]["traj"]):
+        event["index"] = i * 10
+    labels[0]["failures"][1]["step_number"] = 60
+    data = join(traces, labels, "demo")
+    trajectory = data.trajectories[0]
+    assert data.gold[0].number == 60
+    assert trajectory.position(60) == 7
+    assert trajectory.steps[trajectory.position(60) - 1].number == 60
+    with pytest.raises(KeyError):
+        trajectory.position(7)
+
+
+def test_repeated_tasks_share_a_group(records):
+    traces, labels = records
+    for record, source in ((traces, 0), (labels, 0)):
+        record.append(copy.deepcopy(record[source]) | {"trajectory_id": "second-try"})
+    traces[-1]["info"]["task"]["instruction"] = "  refund the late fee on ACCOUNT 7. "
+    groups = join(traces, labels, "demo").groups
+    assert groups["late-fee"] == groups["second-try"] != groups["final-answer"]
+
+
+def test_manifest_holds_no_trace_text():
+    manifest = build(TRACES, LABELS, "demo", "fixture")
+    assert (manifest["usable"], manifest["groups"], manifest["rejected"]) == (2, 2, {})
+    assert [e["steps"] for e in manifest["entries"]] == [8, 3]
+    text = json.dumps(manifest)
+    assert "SECRET" not in text and "late fee" not in text and "Adherence" not in text

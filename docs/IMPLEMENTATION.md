@@ -1,6 +1,6 @@
 # TraceFault implementation plan
 
-**Design draft · 19 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are a draft. This document defines intended behavior and acceptance tests. Only the structural prototype, window iterator and binary log-odds helper exist today.
+**Design draft · 19 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are a draft. This document defines intended behavior and acceptance tests. See [Week 1 status](#week-1-status) for what exists today.
 
 ## What would count as success?
 
@@ -35,6 +35,49 @@ C3 only changes C2's reported confidence. Its step, category and flip rate must 
 6. **Freeze.** Before inspecting test accuracy, lock the cohort, grouping, prompts, seeds, eligibility, margin, confidence method and failure handling. Use synthetic or excluded development examples for prompt tuning.
 
 **Exit check** — A fake judge can process a complete fixture and emit an auditable prediction. Record real-data and hardware checks as pending until approved.
+
+### Week 1 status
+
+Updated 20 December 2026. The exit check passes on invented fixtures. Work on real data is pending.
+
+| Item | State |
+| --- | --- |
+| 1. Data access | Pending. The dataset is gated and needs the owner to accept its terms. The card lists CC-BY-4.0. The revision seen on 20 December is `88e871fecb58b2d090449f37ec80b8865594e0b5`. Counts are unverified. |
+| 2. Loader | Implemented in loaders/agentrx.py, provisional until checked against the real files |
+| 3. Validation | Manifest and rejection codes implemented. Prompts and input hashes stay identical when labels change. The same test for feature vectors belongs to Week 2. |
+| 4. Model boundary | Full-trace and per-step judges implemented. Category prediction has an interface only. |
+| 5. Pilot | Run on invented traces up to 31,142 tokens. Real median, long and longest inputs are pending. |
+| 6. Freeze | Not started. Prompts are drafts. |
+
+**Check against the real files before trusting labels**
+
+- Annotation fields follow the dataset card. Trajectory shapes follow AgentRx's own normalizer code.
+- When events have no explicit number, steps are numbered from one, as in AgentRx's normalizer. An off-by-one error would still join, so compare a sample of labels with their step text by hand.
+- Tau traces include a simulated-user instruction, which the loader uses as the task. The agent may never have seen it. Decide whether judges should see it before the freeze.
+- Tau policy text arrives as a system step. The separate constraints field stays empty for now.
+- Every step can currently be selected, including user and system messages. Set eligibility at the freeze.
+- Groups use normalized task text within a domain. Review near-duplicate tasks by hand.
+
+**Findings**
+
+- Control strings in trace text, such as `<|im_end|>`, became real control tokens after templating. Prompts now escape them, and the judge returns an error if any remain.
+- Native label logits are bfloat16, spaced 0.125 apart between 16 and 32. The scorer applies the same output head in float32 to avoid artificial ties.
+
+**Full-trace pilot on invented traces** (Apple M6, 32 GB, mlx 0.33.0, mlx-lm 0.32.2, one run per cell)
+
+| Size | Prompt tokens | Seconds | Peak memory (GB) | Swap change since start (MB) |
+| --- | ---: | ---: | ---: | ---: |
+| 4B | 1,384 | 0.9 | 3.7 | -8 |
+| 4B | 7,591 | 4.2 | 4.1 | -8 |
+| 4B | 31,142 | 20.3 | 5.4 | -8 |
+| 9B | 1,384 | 1.7 | 6.3 | 0 |
+| 9B | 7,591 | 7.6 | 6.7 | 0 |
+| 9B | 31,142 | 34.9 | 7.7 | 0 |
+| 27B | 1,384 | 6.2 | 17.3 | -16 |
+| 27B | 7,591 | 30.5 | 18.4 | -304 |
+| 27B | 31,142 | 136.7 | 20.0 | +454 |
+
+These are warm single runs, so treat them as rough. Other apps were open and about 2 GB of swap was in use beforehand. The 27B run came close to the 512 MB swap stop, so D is not yet shown to be feasible above 31,142 tokens. Close other apps and measure real trace lengths before extending it.
 
 ## Week 2 — Implement the comparisons
 
