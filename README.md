@@ -2,7 +2,7 @@
 
 **Can a small local language model identify the first unrecoverable step in a failed agent run? How often does its verdict change?**
 
-TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study pairs a local 7B judge with structural checks. A 32B judge serves as a reference. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
+TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study combines structural checks with local Qwen3.5 judges at 4B and 9B. A 27B judge reads the full trace for comparison. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
 
 **Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. Window selection and binary log odds have unit tests. Model inference, benchmark adapters, learned rankings and category predictions are planned. There are no benchmark results yet.
 
@@ -44,7 +44,7 @@ Each file holds one trajectory with a string `trajectory_id` and a nonempty `ste
 
 ## Research plan
 
-The planned MLX pair is [Qwen2.5-7B-Instruct 4-bit](https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit) and [Qwen2.5-32B-Instruct 4-bit](https://huggingface.co/mlx-community/Qwen2.5-32B-Instruct-4bit). Shared model family and quantization reduce differences between the judges. Run one at a time. The 7B model is the SLM under study.
+How small can the judge be? Compare [Qwen3.5-9B](https://huggingface.co/mlx-community/Qwen3.5-9B-4bit) against [Qwen3.5-27B](https://huggingface.co/mlx-community/Qwen3.5-27B-4bit) first. Then test whether [Qwen3.5-4B](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit) can approach the same accuracy at lower latency and memory cost. The middle size helps distinguish a benefit of extra capacity from a benefit of structural evidence.
 
 See the [implementation plan](docs/IMPLEMENTATION.md) for the detailed protocol, tests and weekly milestones.
 
@@ -53,13 +53,13 @@ The main endpoint is the exact critical step. A second pass will classify the pr
 | Arm | Evidence and decision |
 | --- | --- |
 | A | Structural features only |
-| B | Qwen2.5-7B-Instruct reading the full trace |
-| C1 | Same 7B judge reading the previous, current and next steps |
+| B | 4B and 9B independently reading the full trace |
+| C1 | Each small judge reading the previous, current and next steps |
 | C2 | C1 plus structural features |
 | C3 | C2 with calibrated confidence and identical step choices |
-| D | Qwen2.5-32B-Instruct reading the full trace |
+| D | 27B judge reading the full trace |
 
-Use 4-bit MLX models for both sizes. D is a comparison point. Human annotations determine correctness. Calibration can change confidence without changing rankings, so measure both.
+Use 4-bit MLX models with thinking disabled for all three sizes. Fit A once per fold. Fit C2 and C3 separately for each small size. D is a comparison point. Human annotations determine correctness. Calibration can change confidence without changing rankings, so measure both.
 
 ### Four-week roadmap
 
@@ -73,7 +73,7 @@ Optional extensions include Who&When after license and label review, synthetic L
 ### Evaluation decisions
 
 - Keep each trajectory and all its variants together across five outer folds. Tune within training folds. Report held-out Step@1, Step@±1, category macro-F1 and paired bootstrap intervals by trajectory.
-- Before viewing results, justify a non-inferiority margin for C2 minus D. Five percentage points is a candidate. If the interval crosses the margin, report an inconclusive comparison.
+- Before viewing results, justify a non-inferiority margin for C2 at 9B minus D at 27B. Five percentage points is a candidate. If the interval crosses the margin, report an inconclusive comparison.
 - Compare confidence in the selected step with exact correctness using ECE and reliability plots. Compare verbalized confidence and calibrated probabilities for the same target.
 - Test four shared variants per trajectory plus a label swap for binary judges. Report flip rates separately for reruns and changed prompts. Use a generalizability coefficient only with a justified variance model for a defined outcome.
 - Break down errors by trace length, relative position and distance from the final step. Record coverage and exclusions. Keep a separate analysis for truncated inputs.
@@ -90,6 +90,20 @@ uv run --no-sync ruff format --check .
 ```
 
 The optional `synthetic` extra adds LangGraph. Use `uv run --no-sync` after syncing extras to keep that environment unchanged. See [AGENTS.md](AGENTS.md) for the experiment protocol and [study.toml](experiments/configs/study.toml) for proposed settings.
+
+### Optional model download (about 25 GB)
+
+Preview the pinned revisions with `uv run --no-sync python scripts/setup_models.py`. To download and test each model sequentially, explicitly add `--download`. Add `--size 4B`, `--size 9B` or `--size 27B` to select just one. Uses HF_HOME or ~/local-data/huggingface by default. Completed files are reused.
+
+### Offline model check
+
+With the pinned snapshots in the shared Hugging Face cache and the MLX extra installed, run the following from the project root. Set `HF_HOME` to the shared cache root if needed.
+
+```sh
+uv run --no-sync python scripts/check_mlx.py
+```
+
+The script starts one process per size and checks Metal, next-token scores and short generation. Pass a single size such as `4B` to test just that model. This is a smoke test, not a long-context benchmark.
 
 ## Distribution
 

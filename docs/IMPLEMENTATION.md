@@ -4,9 +4,16 @@
 
 ## What would count as success?
 
-Can a 4-bit 7B judge with structural evidence locate the first unrecoverable failure about as accurately as a 4-bit 32B full-trace judge, with fewer verdict changes under benign perturbations? Evaluate correctness against human annotations. A stable wrong answer remains wrong.
+Can a 4-bit 9B judge with structural evidence locate the first unrecoverable failure about as accurately as a 4-bit 27B full-trace judge, with fewer verdict changes under benign perturbations? Evaluate correctness against human annotations. A stable wrong answer remains wrong.
 
-Keep the original paper idea, *Can a Small Local Judge Reliably Localize Agent Failures?* Name the tested size precisely. The proposed Qwen2.5 pair is 7B and 32B. An 8B comparison requires a separate arm.
+Keep the original paper idea, *Can a Small Local Judge Reliably Localize Agent Failures?* Name the tested size precisely. Run the pinned Qwen3.5 MLX models one at a time, with 4-bit weights and thinking disabled. Use the same task wording and decoding policy. Verify the rendered prefix and label tokens separately per tokenizer.
+
+### Comparison matrix
+
+- **Primary** — C2.9B versus D.27B, on identical eligible trajectories. All unqualified C2 versus D comparisons below refer to this pair.
+- **Secondary** — Compare C2.4B with D.27B, C2.9B and B.9B. Report these as exploratory estimates with paired intervals. Do not select the better small model after seeing test accuracy.
+- **Controls** — Fit A once per fold. Run B and C1–C3 at each small size. Compare B.4B, B.9B and D.27B to study scale under the same full-trace protocol. Compare C1 to C2 and C2 to C3 within size. Do not pool the two small judges' calibration data.
+- **Cost and stability** — Use the same group splits, perturbations and common three-size cohort for scaling plots. Also report pairwise coverage. Record latency, time per trace, peak memory and flip rate by size. Retain the primary cohort even when a secondary run fails.
 
 | Question | Comparison | Measure |
 | --- | --- | --- |
@@ -24,7 +31,7 @@ C3 only changes C2's reported confidence. Its step, category and flip rate must 
 2. **Loaders.** Add loaders/agentrx.py. Split each record into an observable trajectory and a separate gold record keyed by domain and trajectory ID. Join the root failure ID to the labeled step. Preserve source IDs and define a reversible map to ordered positions. Support non-tool turns, messages, tasks and tool results without fabricating calls. Retain the simple JSON input as a compatible format. Exclude annotation summaries and failure reasons from every judge input.
 3. **Validation.** Produce a manifest with input hashes, task groups, lengths, unique joins and documented rejection reasons. Use invented fixtures for duplicate IDs, bad joins, gaps, recovered retries and a final-answer failure. Changing gold labels must leave prompts and feature vectors byte-identical.
 4. **Model boundary.** Extend judges/base.py with distinct interfaces for full-trace selection, per-step logits and category prediction. Pass task and applicable constraints alongside observations. Return original IDs and structured errors. Keep judges/mlx.py lazy, local-only and injectable. Use fake judges in CI.
-5. **Pilot.** After separate model approval, pin model, tokenizer, chat template and quantization revisions. Run B then D sequentially, batch size one. Count rendered tokens including instructions and output allowance. Test median, long and longest inputs. Log peak memory, elapsed time and any swap pressure. Stop on sustained pressure. No silent truncation. Report full-trace coverage and keep reduced-context runs separate. A 14B fallback answers a different question.
+5. **Pilot.** Use the pinned snapshot revisions for weights and tokenizer. Record template hashes and runtime versions. Run scripts/check_mlx.py before the dataset pilot. Run B at 4B and 9B then D at 27B sequentially, batch size one. Count rendered tokens including instructions and output allowance. Test median, long and longest inputs. Log peak memory, elapsed time and any swap pressure. Stop on sustained pressure. No silent truncation. Report full-trace coverage and keep reduced-context runs separate. If D fails, report feasibility limits and retain the small-model comparisons separately.
 6. **Freeze.** Before inspecting test accuracy, lock the cohort, grouping, prompts, seeds, eligibility, margin, confidence method and failure handling. Use synthetic or excluded development examples for prompt tuning.
 
 **Exit check** — A fake judge can process a complete fixture and emit an auditable prediction. Record real-data and hardware checks as pending until approved.

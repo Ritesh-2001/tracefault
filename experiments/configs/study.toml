@@ -2,8 +2,9 @@
 phase = "design"
 dataset = "AgentRx"
 arms = ["A", "B", "C1", "C2", "C3", "D"]
-primary_comparison = ["C2", "D"]
-confidence_comparison = ["C3", "C2"]
+primary_comparison = ["C2.9B", "D.27B"]
+secondary_comparisons = [["C2.4B", "D.27B"], ["C2.4B", "C2.9B"], ["C2.4B", "B.9B"]]
+confidence_comparisons = [["C3.4B", "C2.4B"], ["C3.9B", "C2.9B"]]
 primary_metric = "step_at_1"
 outer_folds = 5
 seed = 42
@@ -11,9 +12,28 @@ window_radius = 1
 variants = ["rerun_1", "rerun_2", "format", "reword"]
 binary_only_variants = ["swap_labels"]
 
-[models]
-small = "mlx-community/Qwen2.5-7B-Instruct-4bit"
-small_revision = "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed"
-reference = "mlx-community/Qwen2.5-32B-Instruct-4bit"
-reference_revision = "2938092373e5f97b95538884112085364c2da315"
+[inference]
+allow_patterns = ["*.safetensors", "*.json", "*.jinja", "*.model", "*.txt"]
 bits = 4
+batch_size = 1
+enable_thinking = false
+local_files_only = true
+
+# A runs once per training fold without a model.
+[models."4B"]
+id = "mlx-community/Qwen3.5-4B-4bit"
+revision = "0e7ffd5c629ef7719d4cbc04069232580bfa9d9c"
+arms = ["B", "C1", "C2", "C3"]
+role = "secondary"
+
+[models."9B"]
+id = "mlx-community/Qwen3.5-9B-4bit"
+revision = "8b2b98c00a6b4d291155e4890773ca8f769aee53"
+arms = ["B", "C1", "C2", "C3"]
+role = "primary"
+
+[models."27B"]
+id = "mlx-community/Qwen3.5-27B-4bit"
+revision = "45797d2985a12c55e6473686e9ea91b95e959553"
+arms = ["D"]
+role = "reference"

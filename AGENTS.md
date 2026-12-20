@@ -1,6 +1,6 @@
 # TraceFault contributor guide
 
-Keep the scope focused on small language model (SLM) root-cause localization. The 32B model is a comparator. For every predicted step report stability as unchanged checks over completed checks, disclose missing checks and mark unmeasured stability explicitly. Keep this separate from confidence and correctness.
+Keep the scope focused on small language model (SLM) root-cause localization. Use the three pinned Qwen3.5 4-bit snapshots in experiments/configs/study.toml. C2 at 9B vs full-trace 27B is primary. Repeat B and C1–C3 at 4B for secondary scaling analysis. Fit A once per fold. For every predicted step report stability as unchanged checks over completed checks, disclose missing checks and mark unmeasured stability explicitly. Keep this separate from confidence and correctness.
 
 Read README.md and [the implementation plan](docs/IMPLEMENTATION.md) first. CLAUDE.md imports this file. Keep both the roadmap and implemented behavior accurate. The package currently audits structural signals only. No model or benchmark has been evaluated.
 
@@ -21,6 +21,7 @@ Run from the repository root.
     uv run --no-sync ruff check .
     uv run --no-sync ruff format --check .
     uv build
+    uv run --no-sync python scripts/check_mlx.py  # offline, Metal only
 
 Core-only installs use uv sync --locked. Keep tests offline and cross-platform. Use fake judges in unit tests and gate real Metal tests behind explicit opt-in.
 
@@ -28,7 +29,7 @@ Core-only installs use uv sync --locked. Keep tests offline and cross-platform. 
 
 1. **Week 1** — Extend src/tracefault/schemas.py and loaders/ for AgentRx. Inspect raw schemas after approval. Join annotations by trajectory and failure ID. Preserve original step IDs and map them to ordered indices. Keep reasons, failure summaries, labels and derived answers out of judge prompts. Test missing fields, mismatched labels and recovered errors. Implement judges/mlx.py against judges/base.py with lazy imports. Pilot full-trace B and measure D memory before scaling.
 2. **Week 2** — Extend features/ and scoring/. Compute novelty against prior steps only. Missing retrieval scores are unknown. Fit position features inside each training split. Build A, C1, C2 and C3 as documented in README.md. Use calibration/ for out-of-fold confidence fitting.
-3. **Week 3** — Add stability/, category classification and experiments/evaluation/. Run D and perturbations with cached evidence. Compare on matched inputs. Avoid running both models together on the 32 GB machine.
+3. **Week 3** — Add stability/, category classification and experiments/evaluation/. Run D and perturbations with cached evidence. Compare on matched inputs. Load only one model at a time on the 32 GB machine.
 4. **Week 4** — Expand reporting/ and the CLI. Generate reviewed figures under docs/figures, document reproduction commands and limitations, then review license and packaging. Defer registry publication until explicitly authorized.
 
 ## Experimental safeguards
