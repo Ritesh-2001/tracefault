@@ -134,6 +134,63 @@ def test_gaps_keep_original_numbers(records):
         trajectory.position(7)
 
 
+def released(records):
+    """Rewrite the flat retail fixture into the shape used by the released files."""
+    traces, labels = records
+    steps = []
+    for i, event in enumerate(traces[0].pop("traj"), start=1):
+        parts = [event.get("content") or ""]
+        if event.get("tool_calls"):
+            parts.append(json.dumps(event["tool_calls"], indent=2, sort_keys=True))
+        content = "\n\n".join(p for p in parts if p)
+        sub = {"sub_index": 1, "role": event["role"], "content": content}
+        steps.append({"index": i, "substeps": [sub]})
+    traces[0].update(trajectory_id="demo_late-fee", steps=steps)
+    return traces[:1], labels[:1]
+
+
+def test_released_shape_keeps_text_calls_and_ids(records):
+    flat = join(*copy.deepcopy(records), "demo").trajectories[0]
+    data = join(*released(records), "demo")
+    trajectory = data.trajectories[0]
+    assert not data.rejections
+    assert trajectory.trajectory_id == data.gold[0].trajectory_id == "demo_late-fee"
+    assert data.gold[0].number == 7
+    assert [s.content for s in trajectory.steps] == [s.content for s in flat.steps]
+    assert [s.tool_calls for s in trajectory.steps] == [s.tool_calls for s in flat.steps]
+
+
+def test_text_before_embedded_calls_is_kept(records):
+    traces, labels = released(records)
+    sub = traces[0]["steps"][4]["substeps"][0]
+    sub["content"] = "Trying again.\n\n" + sub["content"]
+    step = join(traces, labels, "demo").trajectories[0].steps[4]
+    assert step.content == "Trying again." and step.tool_calls[0].name == "get_fee"
+
+
+@pytest.mark.parametrize("text", ["[\n  1, 2\n]", "list:\n\n[\n  oops", "[\n]"])
+def test_other_arrays_stay_text(records, text):
+    traces, labels = released(records)
+    traces[0]["steps"][4]["substeps"][0]["content"] = text
+    step = join(traces, labels, "demo").trajectories[0].steps[4]
+    assert (step.content, step.tool_calls) == (text, [])
+
+
+@pytest.mark.parametrize(
+    ("step", "reason"),
+    [
+        ({"substeps": []}, "unsupported_substeps"),
+        ({"substeps": [{"content": "a"}, {"content": "b"}]}, "unsupported_substeps"),
+        ({"substeps": [{"role": "tool"}]}, "missing_content"),
+        ({"role": "tool"}, "missing_content"),
+    ],
+)
+def test_steps_that_would_lose_text_are_rejected(records, step, reason):
+    traces, labels = released(records)
+    traces[0]["steps"][3] = {"index": 4, **step}
+    assert reasons(traces, labels) == [reason]
+
+
 def test_repeated_tasks_share_a_group(records):
     traces, labels = records
     for record, source in ((traces, 0), (labels, 0)):

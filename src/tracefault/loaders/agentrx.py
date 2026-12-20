@@ -1,7 +1,7 @@
 """Join AgentRx trajectories and annotations without leaking labels.
 
-Field names for annotations follow the published dataset card. Trajectory shapes follow the
-MIT-licensed AgentRx normalizer. Both are provisional until checked against the gated files.
+Checked against dataset revision 88e871f, where each step holds one substep. Flat event lists, as
+read by the MIT-licensed AgentRx normalizer, also load.
 """
 
 import hashlib
@@ -58,6 +58,12 @@ def record_id(record: dict[str, Any]) -> str | None:
     return None
 
 
+def join_key(record: dict[str, Any], domain: str) -> str | None:
+    """Retail traces are named tau_retail_2 where their annotations say 2."""
+    identifier = record_id(record)
+    return None if identifier is None else identifier.removeprefix(f"{domain}_")
+
+
 def as_text(value: Any) -> str:
     if value is None:
         return ""
@@ -86,22 +92,56 @@ def parse_call(raw: Any) -> ToolCall:
     return ToolCall(name=call["name"], arguments=arguments)
 
 
-def parse_turn(event: Any, number: int) -> Turn:
-    """Copy observable fields only. Unknown event fields are ignored, never forwarded."""
+def unwrap(event: Any) -> dict[str, Any]:
+    """Return the single message inside a step, refusing shapes that would lose text."""
     if not isinstance(event, dict):
         raise Reject("malformed_event")
+    if "substeps" in event:
+        substeps = event["substeps"]
+        if not isinstance(substeps, list) or len(substeps) != 1:
+            raise Reject("unsupported_substeps")
+        event = substeps[0]
+        if not isinstance(event, dict):
+            raise Reject("malformed_event")
+    if not any(key in event for key in ("content", "message", "tool_calls")):
+        raise Reject("missing_content")
+    return event
+
+
+def split_calls(content: str) -> tuple[str, list[Any]]:
+    """Recover calls that AgentRx appended to assistant text as an indented JSON array."""
+    start = 0 if content.startswith("[\n") else content.rfind("\n\n[\n")
+    if start < 0:
+        return content, []
+    try:
+        calls = json.loads(content[start:])
+    except json.JSONDecodeError:
+        return content, []
+    if not calls or not all(
+        isinstance(c, dict) and isinstance(c.get("function"), dict) for c in calls
+    ):
+        return content, []
+    return content[:start], calls
+
+
+def parse_turn(event: dict[str, Any], number: int) -> Turn:
+    """Copy observable fields only. Unknown event fields are ignored, never forwarded."""
     content = event.get("content")
     if content is None:
         content = event.get("message")
     calls = event.get("tool_calls") or []
     if not isinstance(calls, list):
         raise Reject("malformed_tool_call")
+    role = str(event.get("role") or event.get("source") or "unknown")
+    text = as_text(content)
+    if role == "assistant" and not calls:
+        text, calls = split_calls(text)
     name = event.get("name")
     return Turn(
         number=number,
-        role=str(event.get("role") or event.get("source") or "unknown"),
+        role=role,
         name=name if isinstance(name, str) else None,
-        content=as_text(content),
+        content=text,
         tool_calls=[parse_call(c) for c in calls],
     )
 
@@ -145,6 +185,7 @@ def parse_trajectory(record: dict[str, Any], domain: str) -> Trajectory:
     if not events:
         raise Reject("missing_events")
     numbers = step_numbers(events)
+    events = [unwrap(e) for e in events]
     if numbers != sorted(set(numbers)):
         raise Reject("unordered_steps")
     steps = [parse_turn(e, n) for e, n in zip(events, numbers)]
@@ -204,9 +245,9 @@ def join(
 ) -> Dataset:
     """Keep records with one trajectory and one usable label. Report every other record."""
     traces, labels = list(trajectories), list(annotations)
-    trace_ids = Counter(record_id(r) for r in traces)
-    label_ids = Counter(record_id(r) for r in labels)
-    by_id = {record_id(r): r for r in labels}
+    trace_ids = Counter(join_key(r, domain) for r in traces)
+    label_ids = Counter(join_key(r, domain) for r in labels)
+    by_id = {join_key(r, domain): r for r in labels}
     result = Dataset(trajectories=[], gold=[], groups={}, rejections=[])
 
     def reject(identifier, source, reason):
@@ -215,18 +256,16 @@ def join(
         )
 
     for record in traces:
-        identifier = record_id(record)
+        identifier, key = record_id(record), join_key(record, domain)
         source = "trajectory"
         try:
-            if identifier is not None and trace_ids[identifier] > 1:
+            if key is not None and trace_ids[key] > 1:
                 raise Reject("duplicate_trajectory")
             trajectory = parse_trajectory(record, domain)
             source = "annotation"
-            if label_ids[identifier] != 1:
-                raise Reject(
-                    "duplicate_annotation" if label_ids[identifier] else "missing_annotation"
-                )
-            gold = parse_gold(by_id[identifier], trajectory)
+            if label_ids[key] != 1:
+                raise Reject("duplicate_annotation" if label_ids[key] else "missing_annotation")
+            gold = parse_gold(by_id[key], trajectory)
         except Reject as exc:
             reject(identifier, source, str(exc))
         except ValidationError:
@@ -239,6 +278,6 @@ def join(
         identifier = record_id(record)
         if identifier is None:
             reject(None, "annotation", "missing_id")
-        elif identifier not in trace_ids:
+        elif join_key(record, domain) not in trace_ids:
             reject(identifier, "annotation", "missing_trajectory")
     return result
