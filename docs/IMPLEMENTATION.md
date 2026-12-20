@@ -1,6 +1,6 @@
 # TraceFault implementation plan
 
-**Design draft · 19 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are frozen. This document defines intended behavior and acceptance tests. See [Week 1 status](#week-1-status) for what exists today.
+**Protocol frozen · 20 December 2026** — Start with the [working example](../README.md). The [study settings](../experiments/configs/study.toml) are frozen. This document defines intended behavior and acceptance tests. See [Week 1 status](#week-1-status) and [Week 2 status](#week-2-status) for what exists today.
 
 ## What would count as success?
 
@@ -157,6 +157,25 @@ Rerun C2.9B and D.27B on the 29 retail traces with the simulated-user instructio
 - **C3, confidence only.** Collect inner out-of-fold C2 top-step probabilities and correctness. Fit a regularized sigmoid to the clipped logit of that probability. Apply to outer-test predictions without reranking. Compare with raw probability and a verbal assessment of the identical selected step. Report insufficient calibration data if only one outcome class exists.
 
 **Exit check** — Unit tests cover boundary windows, swapped label order, extreme logits, normalization, ties and invariant C2/C3 choices. Verify no overlap of parent tasks between training and evaluation.
+
+### Week 2 status
+
+Updated 20 December 2026. All code below is tested on invented data. Nothing has been fitted to or run on the held-out cohort.
+
+| Item | State |
+| --- | --- |
+| A | features/steps.py computes the 12 observable features and scoring/ranking.py fits them with the position prior. Position-only and no-prior diagnostics are included. |
+| B and D | Implemented in judges/mlx.py. Waiting for approval to run. |
+| C1 | Highest log odds, earliest step on ties, ties recorded. Waiting for approval to run. |
+| C2 | Features plus log odds in the same ranker, with entropy and label-averaged diagnostics |
+| C3 | Sigmoid fitted on inner out-of-fold C2 predictions. It only adds a confidence to C2's choice. |
+| Runner | judges/batch.py caches every call, resumes after interruption and applies the frozen limits |
+
+Tests confirm that changing a held-out label or trace never changes other predictions it should not reach, that groups stay within one fold and that a trace never informs its own position prior.
+
+Two limits of the data affect A. Magentic traces log no structured tool calls, so the call features are missing there and only text similarity and stagnation apply. Neither domain records exit status, so `nonzero_status` is always zero.
+
+Greedy decoding is close to deterministic, so `rerun_1` and `rerun_2` may show few or no flips. Report that as a property of the setup, not as evidence of robustness.
 
 ## Week 3 — Run and evaluate
 

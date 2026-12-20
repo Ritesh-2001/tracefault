@@ -2,7 +2,7 @@
 
 Keep the scope focused on small language model (SLM) root-cause localization. Use the three pinned Qwen3.5 4-bit snapshots in experiments/configs/study.toml. C2 at 9B vs full-trace 27B is primary. Repeat B and C1–C3 at 4B for secondary scaling analysis. Fit A once per fold. For every predicted step report stability as unchanged checks over completed checks, disclose missing checks and mark unmeasured stability explicitly. Keep this separate from confidence and correctness.
 
-Read README.md and [the implementation plan](docs/IMPLEMENTATION.md) first. CLAUDE.md imports this file. Keep both the roadmap and implemented behavior accurate. The CLI audits structural signals only. The library also has an AgentRx loader and MLX judges for full-trace selection and per-step logits. The loader is checked against the pinned release. No benchmark has been evaluated. Update [the runbook](docs/RUNBOOK.md) when a command or its output changes.
+Read README.md and [the implementation plan](docs/IMPLEMENTATION.md) first. CLAUDE.md imports this file. Keep both the roadmap and implemented behavior accurate. The CLI audits structural signals only. The library also has an AgentRx loader and MLX judges for full-trace selection and per-step logits. The loader is checked against the pinned release. The ranking arms and cached runner are tested on invented data. No benchmark has been evaluated. Update [the runbook](docs/RUNBOOK.md) when a command or its output changes.
 
 ## Working rules
 
