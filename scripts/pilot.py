@@ -11,15 +11,12 @@ import argparse
 import json
 import os
 import random
-import re
-import subprocess
-import threading
-import time
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
 from tracefault.judges import prompts
+from tracefault.judges.guard import Breach, swap_mb, watch
 from tracefault.judges.mlx import LocalJudge, MLXRuntime
 from tracefault.judges.run import predict_full_trace
 from tracefault.loaders.agentrx import join, read_records
@@ -41,13 +38,6 @@ WORDS = [
     "window",
     "total",
 ]
-
-
-def swap_mb() -> float:
-    text = subprocess.run(
-        ["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, check=True
-    ).stdout
-    return float(re.search(r"used = ([\d.]+)M", text)[1])
 
 
 def invented(runtime, tokens: int, seed: int) -> Trajectory:
@@ -94,17 +84,6 @@ def real(runtime, folder: Path) -> list[tuple[int, str, Trajectory]]:
     return [(pool[i][0], name, pool[i][1]) for name, i in picks.items()]
 
 
-def watch_swap(limit: float):
-    """Exit mid-run when swap growth stays above the limit for three checks."""
-    high = 0
-    while True:
-        time.sleep(5)
-        high = high + 1 if swap_mb() > limit else 0
-        if high == 3:
-            print("stop: sustained swap growth during inference", flush=True)
-            os._exit(3)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("size", choices=list(STUDY["models"]))
@@ -128,8 +107,7 @@ def main():
         allow_patterns=STUDY["inference"]["allow_patterns"],
     )
     baseline = swap_mb()
-    limit = baseline + args.abort_swap_growth_mb
-    threading.Thread(target=watch_swap, args=(limit,), daemon=True).start()
+    watch(Breach(baseline, args.abort_swap_growth_mb, 3), 5, lambda reason: None)
     runtime = MLXRuntime(Path(path))
     judge = LocalJudge(runtime)
     judge.select(invented(runtime, 1000, STUDY["seed"]))  # Compile kernels before timing.
