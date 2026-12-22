@@ -1,4 +1,4 @@
-# Results
+# Final results
 
 Scored on 22 December 2026 on the 73 annotated AgentRx traces, using the [frozen protocol](IMPLEMENTATION.md#frozen-protocol) and the [analysis details](IMPLEMENTATION.md#analysis-details-fixed-before-scoring) committed beforehand. Values are percentages with 95% paired task-group bootstrap intervals in brackets. Only the primary comparison is confirmatory.
 
@@ -198,6 +198,22 @@ Times are warm inference on one Apple M6 with 32 GB, without model loading. The 
 
 ![Accuracy against latency](figures/accuracy-latency.png)
 
+## When can you trust an answer? (exploratory)
+
+Stated confidence does not separate right answers from wrong ones, so we looked for a better signal in data we already had. **For the 9B, an answer that survived both the format change and the rewording was far more likely to be right.** These counts cover full-trace answers.
+
+| Judge | Right when stable | Right when not | Gap | Gap adjusted for length |
+| --- | ---: | ---: | ---: | ---: |
+| 4B | 9/27 | 4/46 | 24.6 [4.7, 45.5] | 16.2 |
+| 9B | 11/27 | 2/46 | 36.4 [17.8, 55.7] | 31.9 |
+| 27B | 15/34 | 7/32 | 22.2 [0.5, 42.9] | 9.9 |
+
+Short traces are easier and also steadier, so the last column compares traces of similar length. The 9B gap largely remains. More than half of the 27B gap disappears, so its signal is weak.
+
+Agreement between model sizes points the same way. The 9B was right in 13 of 35 traces where the 4B or 27B chose the same step, and in 0 of 38 where neither did.
+
+Three cautions apply. This question was asked after seeing the results. A stable answer from the 9B was still wrong 16 times out of 27. No stable answer was right on traces with 45 or more steps. The next study should fix this rule in advance and test it on new traces: **does surviving a rewording predict that a local judge is right?** `scripts/analyze_trust.py` reproduces the numbers.
+
 ## Why judges miss (exploratory)
 
 These questions were chosen after seeing the results, so the answers are hypotheses to test on new data. `scripts/analyze_errors.py` reproduces them.
@@ -216,6 +232,16 @@ These questions were chosen after seeing the results, so the answers are hypothe
 Retail errors come late and Magentic errors often come early. The prior was shared across domains, and its learned weight changed sign between folds.
 
 **The ranker improved the average rank but lost the top spot.** With features, the annotated step ranked above 72% of other steps on average for the 9B, against 68% for the window score alone. For the 4B it was 68% against 64%. Exact accuracy still fell. The features carry a weak signal that moves the right step up the list without putting it first. Two of the twelve, malformed arguments and exit status, never varied in this data.
+
+## How this was checked
+
+- **Independent recomputation.** Separate code with its own prior, scaling, optimizer, penalty selection and bootstrap reproduced all 73 choices for C2.9B and for D.27B, the same -20.5 points, and an interval of [-30.0, -11.3]. It shared the data loader and the feature definitions.
+- **A different test agrees.** An exact McNemar test on the 17 traces where only one arm was right gives p = 0.0003. It ignores task grouping, so the bootstrap remains the main analysis.
+- **No leakage found.** No task group crosses folds, random labels scored near chance, and tests confirm that held-out labels do not affect their own predictions.
+- **Complete runs.** All 39,927 judge calls match the frozen plan, with none missing or extra. The 438 later calls match theirs.
+- **Models.** On-device tests of the scoring code pass on all three sizes.
+
+These checks show the numbers follow from the data and the method. They cannot show that the result holds for other models, domains or annotators.
 
 ## Limits
 

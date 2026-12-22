@@ -17,6 +17,7 @@ We expected a 9B model reading short windows, helped by structural features, to 
 | Is the 27B reliable? | No. It missed about 7 in 10 traces, and found 1 of the 24 longest, seven of which exceeded its size limit. |
 | Do answers survive rewording? | Often not. Rewording the prompt changed 27% to 55% of answers, depending on the method. |
 | Do models know when they are wrong? | No. Full-trace judges stated 95% to 98% confidence and were right 18% to 33% of the time. |
+| Is there a better sign to trust? | Perhaps. When the 9B's answer survived two prompt changes it was right in 11 of 27 traces, against 2 of 46 when it did not. This needs a test on new data. |
 
 The first row is the confirmatory result. The rest are descriptive. See the [full results](docs/RESULTS.md).
 
@@ -26,7 +27,7 @@ The first row is the confirmatory result. The rest are descriptive. See the [ful
 - **All planned runs finished before accuracy was computed**, about 40,000 model calls including every rerun and prompt change.
 - **Fair evaluation.** Similar tasks stay in the same fold, all fitting happens inside training folds, and intervals resample task groups.
 - **Failures count.** Traces too long for the 27B and truncated replies are reported, not dropped.
-- **Checks for bugs.** Random labels scored near chance, and the ranker reproduces the plain judge when given only its score.
+- **Checks for bugs.** Separately written code reproduced every choice in the main comparison, and random labels scored near chance.
 
 The main limits are 73 traces from two domains, one model family and one annotation per trace.
 
@@ -117,4 +118,4 @@ The pilot measures speed and memory, not accuracy. The [runbook](docs/RUNBOOK.md
 
 ## License and data
 
-No code license has been chosen yet, so default copyright applies. AgentRx is licensed CC-BY-4.0. This repository contains trace IDs, hashes and aggregate results, but no benchmark trace text. Test fixtures and examples are invented. Model licenses apply separately.
+The code is available under the [MIT License](LICENSE). AgentRx is licensed CC-BY-4.0. This repository contains trace IDs, hashes and aggregate results, but no benchmark trace text. Test fixtures and examples are invented. Model licenses apply separately.

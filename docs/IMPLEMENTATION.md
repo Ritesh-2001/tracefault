@@ -224,6 +224,6 @@ The study is now presented as research on how reliable local judges are, because
 | Error analysis | Exploratory section in RESULTS.md, from `scripts/analyze_errors.py` |
 | CLI | `audit` and `diagnose`. Batch input, AgentRx and LangGraph adapters were dropped, since the main method did not work well enough to package. |
 | Privacy | Tracked files and history were scanned for personal paths, emails, tokens and trace text |
-| License | Open. The owner must choose one before release. |
+| License | MIT, chosen by the owner on 22 December 2026 |
 
-**Later, on fresh data only.** Options are a domain-specific or absent position prior, dependency-guided search, or narrowing the trace in stages. Do not tune any of these on the 73 traces already scored. A newer AgentRx release or Who&When could supply the data, after checks for access, license, labels and overlap.
+**Later, on fresh data only.** The leading question is whether an answer that survives a rewording is more likely to be right. It came from the scored traces, so fix the rule in advance and control for trace length. Other options are a domain-specific or absent position prior, dependency-guided search, or narrowing the trace in stages. Do not tune any of these on the 73 traces already scored. A newer AgentRx release or Who&When could supply the data, after checks for access, license, labels and overlap.
