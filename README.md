@@ -1,85 +1,81 @@
 # TraceFault
 
-**Can a small local language model identify the first unrecoverable step in a failed agent run? How often does its verdict change?**
+**How reliable are local LLMs at finding the step that broke an AI agent run?**
 
-TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study combines structural checks with local Qwen3.5 judges at 4B and 9B. A 27B judge reads the full trace for comparison. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
+TraceFault is a benchmark study of accuracy, stability and overconfidence. It asks Qwen3.5 models at 4B, 9B and 27B to find the first unrecoverable step in 73 human-annotated failures from [Microsoft AgentRx](https://huggingface.co/datasets/microsoft/AgentRx). Everything ran offline on one 32 GB Mac.
 
-**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. The [protocol](docs/IMPLEMENTATION.md#frozen-protocol) is frozen, with hashes that tests check. All planned inference is complete and scored.
+## What we found
 
-**Result** — No, not with this method. The 9B window judge with structural features found the exact step in 9.6% of traces, against 30.1% for the 27B full-trace judge, a difference of -20.5 points (95% interval -30.1 to -11.3). Always choosing the last step scores 13.7%. Rewording the prompt changed 27% to 55% of choices, depending on the arm. Even at the human-marked step, the 9B named the right failure category in 35.6% of traces. See the [results](docs/RESULTS.md).
+We expected a 9B model reading short windows, helped by structural features, to come close to a 27B model reading the full trace. **It did not.**
 
-## Where TraceFault fits
+![Exact-step accuracy by method](docs/figures/accuracy.png)
 
-[AgentEvals](https://github.com/langchain-ai/agentevals) evaluates trajectories, [DeepEval](https://deepeval.com/docs/getting-started-agents) can evaluate individual components and [Ragas](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/agents/) measures tool-call accuracy. [AgentRx](https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/) is the closest research comparison because it explicitly localizes critical failures.
+| Question | Answer |
+| --- | --- |
+| Can the 9B method match the 27B? | No. It found the exact step in 9.6% of traces against 30.1%, a difference of -20.5 points (95% interval -30.1 to -11.3). |
+| Does it beat a simple rule? | No sign of it. Always blaming the last step scores 13.7%. |
+| Is the 27B reliable? | No. It missed about 7 in 10 traces, and found 1 of the 24 longest, seven of which exceeded its size limit. |
+| Do answers survive rewording? | Often not. Rewording the prompt changed 27% to 55% of answers, depending on the method. |
+| Do models know when they are wrong? | No. Full-trace judges stated 95% to 98% confidence and were right 18% to 33% of the time. |
 
-TraceFault studies whether a small local judge can distinguish a recoverable mistake from the step that derailed the run. For example, a planned report might say “Step 6, unchanged in 3 of 4 checks.” Agreement measures repeatability. A consistent verdict can still be wrong. When no checks have run, the report should say “stability unmeasured.”
+The first row is the confirmatory result. The rest are descriptive. See the [full results](docs/RESULTS.md).
 
-## Try it on a two-step retry
+## Why you can trust the numbers
 
-From the repository root with uv and Python 3.12 available, run
+- **The rules came first.** Prompts, folds, limits and the main comparison were frozen and hashed before scoring. Tests fail if they change.
+- **All planned runs finished before accuracy was computed**, about 40,000 model calls including every rerun and prompt change.
+- **Fair evaluation.** Similar tasks stay in the same fold, all fitting happens inside training folds, and intervals resample task groups.
+- **Failures count.** Traces too long for the 27B and truncated replies are reported, not dropped.
+- **Checks for bugs.** Random labels scored near chance, and the ranker reproduces the plain judge when given only its score.
+
+The main limits are 73 traces from two domains, one model family and one annotation per trace.
+
+## How it works
+
+| Arm | What it reads |
+| --- | --- |
+| A | Structural features only, such as repeated calls and stagnation |
+| B | The full trace, at 4B and 9B |
+| C1 | Three steps at a time, scoring how likely the middle one is wrong |
+| C2 | C1 plus the features in a small trained ranker. **The 9B version is the main method.** |
+| C3 | The same choice as C2 with calibrated confidence |
+| D | The full trace at 27B, as the reference |
+
+The [implementation plan](docs/IMPLEMENTATION.md) has the frozen protocol. The [runbook](docs/RUNBOOK.md) lists every command and its expected output.
+
+## Try it
+
+With uv and Python 3.12, check a trace for structural signals without a model.
 
 ```sh
 uv sync --locked
-uv run tracefault audit examples/retry.json
 uv run tracefault audit examples/retry.json --format markdown
 ```
 
-| Step | Signals |
-| ---: | --- |
-| 1 | nonzero_status, empty_output |
-| 2 | repeated_call |
+With the MLX extra and a local model folder, ask which step broke a run and whether the answer holds up.
 
-The second call repeats the first query and succeeds. The retry is a useful debugging clue, but blaming it would be a mistake. Real trajectories can also contain early mistakes that the agent recovers from.
-
-The same audit works from Python.
-
-```python
-from pathlib import Path
-from tracefault import Trace, audit
-
-trace = Trace.model_validate_json(Path("examples/retry.json").read_bytes())
-report = audit(trace)
-print(report.model_dump_json(indent=2))
+```sh
+uv sync --locked --extra mlx
+uv run --no-sync tracefault diagnose examples/wrong_refund.json --model <local model folder>
 ```
 
-Each file holds one trajectory with a string `trajectory_id` and a nonempty `steps` list. Each step has a positive, increasing `number`, a `tool` name, an `arguments` object, a string `output` and an optional integer `status`. Repeated calls match by tool and arguments, ignoring object key order. The report omits raw arguments and outputs.
+```text
+**Suspected step 6** (assistant), 6 of 9 in order
 
-## Research plan
+- Stability: unchanged in 2 of 2 completed checks
+- Stated confidence: 100%, not calibrated
+```
 
-How small can the judge be? Compare [Qwen3.5-9B](https://huggingface.co/mlx-community/Qwen3.5-9B-4bit) against [Qwen3.5-27B](https://huggingface.co/mlx-community/Qwen3.5-27B-4bit) first. Then test whether [Qwen3.5-4B](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit) can approach the same accuracy at lower latency and memory cost. The middle size helps distinguish a benefit of extra capacity from a benefit of structural evidence.
+That example is short, invented and easy. On real traces, treat the answer as a lead to inspect. The report leaves out trace text and never downloads a model.
 
-See the [implementation plan](docs/IMPLEMENTATION.md) for the detailed protocol, tests and weekly milestones.
+## Related work
 
-The main endpoint is the exact critical step. A second pass will classify the predicted step using the source dataset's categories. The study also asks how often small formatting or wording changes alter a verdict.
+- [AgentRx](https://arxiv.org/abs/2602.02475) provides the annotated failures and a constraint-based diagnosis method. Its judges see more information than ours, so the numbers are not directly comparable.
+- [Who&When](https://arxiv.org/abs/2505.00212) introduced step-level failure attribution for multi-agent systems. Its best method found the exact step 14.2% of the time.
+- [MASPrism](https://arxiv.org/abs/2605.07509) attributes failures using a 0.6B model's internal signals, without generating text. It reports strong results, so our finding applies to the methods tested here and not to small models in general.
+- [FALAT](https://arxiv.org/abs/2606.00765) traces dependencies between steps and argues that steps should not be judged independently.
 
-| Arm | Evidence and decision |
-| --- | --- |
-| A | Structural features only |
-| B | 4B and 9B independently reading the full trace |
-| C1 | Each small judge reading the previous, current and next steps |
-| C2 | C1 plus structural features |
-| C3 | C2 with calibrated confidence and identical step choices |
-| D | 27B judge reading the full trace |
-
-Use 4-bit MLX models with thinking disabled for all three sizes. Fit A once per fold. Fit C2 and C3 separately for each small size. D is a comparison point. Human annotations determine correctness. Calibration can change confidence without changing rankings, so measure both.
-
-### Four-week roadmap
-
-1. **Inputs and feasibility.** Check access, attribution and trace-to-label alignment for [Microsoft AgentRx](https://huggingface.co/datasets/microsoft/AgentRx). Count usable traces and profile token lengths. Validate label tokens and logits. Pilot B and test D on the longest trace before launching full runs.
-2. **Localization.** Add fuzzy repetition, schema validation, stagnation and a training-only position prior. Fit A and C1–C3 with grouped folds. Cache raw model outputs so scoring experiments can reuse inference.
-3. **Evaluation.** Run D sequentially on the same eligible traces. Measure position bias, stability and calibration. Classify failures in a separate pass. Record latency and peak memory.
-4. **Release preparation.** Review errors, publishable examples and limitations. Produce a reproducible CLI walkthrough, JSON and Markdown reports, and four plots covering accuracy versus latency, flips by trace length, accuracy by category and confidence reliability.
-
-Optional extensions include Who&When after license and label review, synthetic LangGraph traces with injected failures and an AgentRx pipeline comparison. Keep synthetic results separate from the primary study.
-
-### Evaluation decisions
-
-- Keep each trajectory and all its variants together across five outer folds. Tune within training folds. Report held-out Step@1, Step@±1, category macro-F1 and paired bootstrap intervals by trajectory.
-- Report C2 at 9B minus D at 27B as an effect estimate with a 95% paired task-group bootstrap interval. The five-point margin is a secondary reading, and 73 traces may not settle it. Never describe an inconclusive result as equivalence.
-- Report accuracy on traces both arms completed, accuracy over all 73 with failures counted as misses, and completion rates. Keep resource failures separate from invalid replies.
-- Compare confidence in the selected step with exact correctness using ECE and reliability plots. Compare verbalized confidence and calibrated probabilities for the same target.
-- Test four shared variants per trajectory plus a label swap for binary judges. Report flip rates separately for reruns and changed prompts. Use a generalizability coefficient only with a justified variance model for a defined outcome.
-- Break down errors by trace length, relative position and distance from the final step. Record coverage and exclusions. Keep a separate analysis for truncated inputs.
+TraceFault's focus is measuring accuracy, verdict stability and confidence together under a protocol fixed in advance. We have not done a systematic review and make no claim to be first.
 
 ## Development
 
@@ -119,6 +115,6 @@ uv run --no-sync python scripts/pilot.py 4B --tokens 2000 8000 32000
 
 The pilot measures speed and memory, not accuracy. The [runbook](docs/RUNBOOK.md) explains each command and its expected output. See also the [measurements](docs/IMPLEMENTATION.md#week-1-status).
 
-## Distribution
+## License and data
 
-Local development only. A code license must be chosen before public release. Dataset and model licenses apply separately.
+No code license has been chosen yet, so default copyright applies. AgentRx is licensed CC-BY-4.0. This repository contains trace IDs, hashes and aggregate results, but no benchmark trace text. Test fixtures and examples are invented. Model licenses apply separately.

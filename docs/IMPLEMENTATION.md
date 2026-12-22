@@ -215,7 +215,15 @@ Updated 22 December 2026. The cache was validated, the evaluation code was commi
 
 ## Week 4 — Ship the evidence
 
-- Preserve today's offline audit. Extend the API and CLI to support normalized batches, AgentRx and optional LangGraph adapters. Require explicit local model paths for inference. Include predicted original step, ordered position, category, calibrated confidence, evidence, coverage, errors and run ID in JSON and Markdown. For each verdict report agreement counts per variant type, missing checks and changed step IDs. Mark stability unmeasured if no checks ran.
-- Generate four figures from held-out results under docs/figures. Plot accuracy versus latency, flips versus length, accuracy by category and confidence reliability.
-- Expand README with methods, related work including AgentRx, reproduction commands, negative results, limitations and a concise results table. Publish no raw traces or identifying content. Verify core-only install, optional MLX integration, lint, tests and wheel build. Review license and release authorization separately.
-- If time is short, defer extra datasets, the AgentRx pipeline reproduction, LangGraph generation and workshop paper. Keep the matched comparison, uncertainty estimates and coverage report.
+The study is now presented as research on how reliable local judges are, because the evidence does not support an automated root-cause detector. The original hypothesis and its rejection stay in the headline.
+
+| Item | State |
+| --- | --- |
+| README | Leads with the result, then the method, limits and related work |
+| Figures | Five, built from aggregates by `scripts/report.py` |
+| Error analysis | Exploratory section in RESULTS.md, from `scripts/analyze_errors.py` |
+| CLI | `audit` and `diagnose`. Batch input, AgentRx and LangGraph adapters were dropped, since the main method did not work well enough to package. |
+| Privacy | Tracked files and history were scanned for personal paths, emails, tokens and trace text |
+| License | Open. The owner must choose one before release. |
+
+**Later, on fresh data only.** Options are a domain-specific or absent position prior, dependency-guided search, or narrowing the trace in stages. Do not tune any of these on the 73 traces already scored. A newer AgentRx release or Who&When could supply the data, after checks for access, license, labels and overlap.

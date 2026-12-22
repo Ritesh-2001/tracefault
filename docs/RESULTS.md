@@ -198,13 +198,32 @@ Times are warm inference on one Apple M6 with 32 GB, without model loading. The 
 
 ![Accuracy against latency](figures/accuracy-latency.png)
 
+## Why judges miss (exploratory)
+
+These questions were chosen after seeing the results, so the answers are hypotheses to test on new data. `scripts/analyze_errors.py` reproduces them.
+
+**Judges blame the end of the run.** The 27B chose a step that was too late 36 times and too early 8 times. It picked one of the last three steps in 34 of 66 answers, while the annotated step was there in 15 of 73 traces. A likely reason is that the visible failure appears late, while its cause is earlier.
+
+**Some kinds of step are rarely blamed.** In nine of 29 retail traces the annotated step belongs to the user, and the 27B chose a user step once. In ten of 44 Magentic traces it is an orchestrator instruction to another agent, which the 27B never chose.
+
+**One position prior cannot fit both domains.** Counts of the annotated step by tenth of the trace, from start to end
+
+| Domain | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tau_retail | 0 | 2 | 2 | 1 | 1 | 3 | 6 | 6 | 5 | 3 |
+| magentic_one | 9 | 3 | 9 | 3 | 3 | 3 | 2 | 1 | 4 | 7 |
+
+Retail errors come late and Magentic errors often come early. The prior was shared across domains, and its learned weight changed sign between folds.
+
+**The ranker improved the average rank but lost the top spot.** With features, the annotated step ranked above 72% of other steps on average for the 9B, against 68% for the window score alone. For the 4B it was 68% against 64%. Exact accuracy still fell. The features carry a weak signal that moves the right step up the list without putting it first. Two of the twelve, malformed arguments and exit status, never varied in this data.
+
 ## Limits
 
 - There are 73 traces from two domains. Subgroup counts are small.
 - Seven long Magentic traces exceed the 27B's frozen prompt limit. They count as misses over all 73.
 - One annotation defines each critical step. Agreement between annotators was not measured here.
 - All models are 4-bit Qwen3.5 with thinking disabled. Results may differ for other models or settings.
-- AgentRx's own pipeline shows judges the simulated-user instruction and this study does not, so the numbers are not directly comparable.
+- AgentRx's own pipeline shows judges the simulated-user instruction and this study does not, so the numbers are not directly comparable. The current AgentRx paper describes 170 trajectories, more than the pinned release used here.
 - The category pass used only the 9B, as frozen. Some categories have one to five traces, so macro-F1 is noisy.
 
 ## Is more data needed?

@@ -152,3 +152,22 @@ uv run --no-sync python scripts/run_judges.py 9B category \
 ```
 
 Run step 9 first, because these passes revisit the steps it chose. Expect `365 calls` for `category`, or `73 calls` for `verbal_confidence`. Add `--execute` to run them, which took about 12 and 2 minutes. Then repeat step 9, which picks up both files and adds them to the results.
+
+## 11. Exploratory error analysis
+
+```sh
+uv run --no-sync python scripts/analyze_errors.py \
+  --data ~/local-data/datasets/tracefault/agentrx \
+  --runs ~/local-data/runs/tracefault/predictions \
+  --predictions ~/local-data/runs/tracefault/evaluation/predictions.jsonl
+```
+
+Loads no model and prints aggregate JSON after the cache checks. Allow a minute or two.
+
+## 12. Diagnose one trace
+
+```sh
+uv run --no-sync tracefault diagnose examples/wrong_refund.json --model <local model folder>
+```
+
+Loads the model once and asks three times, with the base, reformatted and reworded prompts. Expect step 6 from the 4B and 9B, unchanged in both checks. Use `--no-checks` for a single call or `--format json` for machine-readable output. A trace with no usable answer exits with code 1.
