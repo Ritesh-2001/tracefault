@@ -136,6 +136,12 @@ Loads no model and scores nothing. Expect one line per cache, with 365 results f
 
 To score, replace `--check` with `--out ~/local-data/runs/tracefault/evaluation`. This takes about 20 seconds. It writes aggregates to `results.json` and per-trace choices to `predictions.jsonl`. Keep the second file out of Git.
 
+To rebuild the tables in [RESULTS.md](RESULTS.md) and its figures, run
+
+```sh
+uv run --no-sync python scripts/report.py ~/local-data/runs/tracefault/evaluation/results.json
+```
+
 ## Not available yet
 
 The category pass and verbal confidence for C2's chosen step need more inference and have not been run.

@@ -1,0 +1,186 @@
+# Results
+
+Scored on 22 December 2026 on the 73 annotated AgentRx traces, using the [frozen protocol](IMPLEMENTATION.md#frozen-protocol) and the [analysis details](IMPLEMENTATION.md#analysis-details-fixed-before-scoring) committed beforehand. Values are percentages with 95% paired task-group bootstrap intervals in brackets. Only the primary comparison is confirmatory.
+
+## Main finding
+
+**A 9B judge with structural features did not come close to the 27B judge.** C2.9B found the exact critical step in 9.6% of traces and D.27B in 30.1%, a difference of -20.5 points [-30.1, -11.3]. On the 66 traces both completed, the difference was -22.7 [-33.3, -12.5]. The 27B found 16 steps the 9B method missed, and the 9B method found one the 27B missed.
+
+The 27B is not reliable either. It missed about 7 in 10 traces.
+
+![Exact-step accuracy by arm](figures/accuracy.png)
+
+<!-- accuracy -->
+| Arm | All 73 | Completed traces | Within one step | Answered |
+| --- | ---: | ---: | ---: | ---: |
+| D: 27B full trace | 30.1 [20.3, 40.0] | 33.3 [23.1, 43.9] | 32.9 [22.7, 43.1] | 66/73 |
+| B: 9B full trace | 17.8 [9.6, 26.8] | 17.8 [9.6, 26.8] | 26.0 [16.4, 36.1] | 73/73 |
+| B: 4B full trace | 17.8 [9.6, 26.8] | 17.8 [9.6, 26.8] | 26.0 [16.7, 36.0] | 73/73 |
+| C1: 9B window | 12.3 [5.5, 20.0] | 12.3 [5.5, 20.0] | 19.2 [10.7, 28.2] | 73/73 |
+| C1: 4B window | 17.8 [9.5, 27.1] | 17.8 [9.5, 27.1] | 20.5 [11.7, 30.3] | 73/73 |
+| C2: 9B window + features | 9.6 [3.9, 16.7] | 9.6 [3.9, 16.7] | 16.4 [8.5, 25.0] | 73/73 |
+| C2: 4B window + features | 5.5 [1.3, 11.0] | 5.5 [1.3, 11.0] | 15.1 [7.2, 23.7] | 73/73 |
+| A: features only | 4.1 [0.0, 9.3] | 4.1 [0.0, 9.3] | 15.1 [7.8, 23.3] | 73/73 |
+| Position only | 2.7 [0.0, 7.0] | 2.7 [0.0, 7.0] | 12.3 [4.4, 21.1] | 73/73 |
+| Always the last step | 13.7 [6.8, 21.4] | 13.7 [6.8, 21.4] | 20.5 [11.8, 29.7] | 73/73 |
+| Always the first step | 0.0 [0.0, 0.0] | 0.0 [0.0, 0.0] | 1.4 [0.0, 4.3] | 73/73 |
+| Random step (expected) | 4.0 [3.2, 4.9] |  |  |  |
+<!-- /accuracy -->
+
+Failures count as misses under "All 73". "Within one step" also covers all 73.
+
+<!-- comparisons -->
+| Comparison | Matched traces | Difference | All 73, difference |
+| --- | ---: | ---: | ---: |
+| C2.9B - D.27B | 66 | -22.7 [-33.3, -12.5] | -20.5 [-30.1, -11.3] |
+| C2.4B - D.27B | 66 | -27.3 [-37.9, -17.2] | -24.7 [-34.7, -15.4] |
+| C2.4B - C2.9B | 73 | -4.1 [-10.5, +1.4] | -4.1 [-10.5, +1.4] |
+| C2.4B - B.9B | 73 | -12.3 [-20.5, -5.3] | -12.3 [-20.5, -5.3] |
+| C2.9B - A | 73 | +5.5 [-1.4, +13.0] | +5.5 [-1.4, +13.0] |
+| C2.9B - A.position_only | 73 | +6.8 [-1.3, +14.9] | +6.8 [-1.3, +14.9] |
+| D.27B - A.position_only | 66 | +30.3 [+18.3, +41.8] | +27.4 [+16.4, +38.4] |
+<!-- /comparisons -->
+
+The five-point margin does not apply, because the interval lies entirely below -5.
+
+<!-- domains -->
+| Domain | Traces | C2.9B | D.27B | Difference |
+| --- | ---: | ---: | ---: | ---: |
+| magentic_one | 44 | 11.4 | 22.7 | -11.4 [-23.3, +0.0] |
+| tau_retail | 29 | 6.9 | 41.4 | -34.5 [-51.9, -18.8] |
+<!-- /domains -->
+
+## What helped and what did not
+
+- **Structural features did not help.** Features alone scored about the same as a random step. With them and the position prior, the 4B window judge scored 5.5% instead of 17.8% and the 9B scored 9.6% instead of 12.3%. These two gaps were not planned comparisons and have no interval.
+- **The learned position prior looks harmful here.** Every version without it scored higher. These are descriptive diagnostics on 73 traces, so do not pick a new method from them without fresh data.
+- **Going from 4B to 9B did not help** when reading the full trace. Both scored 17.8%.
+- **Always choosing the last step scores 13.7%**, above C2.9B. A small judge has to beat that to be useful, and none clearly does.
+
+<!-- diagnostics -->
+| Diagnostic | All 73 |
+| --- | ---: |
+| C1.4B.label_averaged | 19.2 [10.8, 28.4] |
+| C1.9B.label_averaged | 12.3 [5.5, 20.0] |
+| C2.4B.label_averaged | 5.5 [1.3, 11.1] |
+| C2.9B.label_averaged | 12.3 [5.5, 20.0] |
+| C2.4B.with_entropy | 4.1 [0.0, 9.1] |
+| C2.9B.with_entropy | 9.6 [3.9, 16.7] |
+| C2.4B.without_position_prior | 8.2 [2.7, 14.5] |
+| C2.9B.without_position_prior | 13.7 [5.8, 22.7] |
+| A.without_position_prior | 6.8 [1.4, 12.8] |
+<!-- /diagnostics -->
+
+## Where judges fail
+
+Accuracy collapses on long traces and when the critical step is far from the end. On average every judge chose a step later than the annotated one, though for C2.4B the interval includes zero.
+
+By number of candidate steps
+
+<!-- length -->
+| Arm | up to 25 | 26 to 44 | 45+ |
+| --- | ---: | ---: | ---: |
+| A | 1/26 | 1/23 | 1/24 |
+| B.4B | 9/26 | 4/23 | 0/24 |
+| B.9B | 8/26 | 5/23 | 0/24 |
+| C1.4B | 9/26 | 3/23 | 1/24 |
+| C1.9B | 5/26 | 2/23 | 2/24 |
+| C2.4B | 1/26 | 3/23 | 0/24 |
+| C2.9B | 5/26 | 2/23 | 0/24 |
+| D.27B | 14/26 | 7/23 | 1/24 |
+<!-- /length -->
+
+By steps between the critical step and the end
+
+<!-- distance_to_end -->
+| Arm | 0 to 4 | 5 to 14 | 15+ |
+| --- | ---: | ---: | ---: |
+| A | 0/19 | 2/23 | 1/31 |
+| B.4B | 8/19 | 4/23 | 1/31 |
+| B.9B | 8/19 | 4/23 | 1/31 |
+| C1.4B | 7/19 | 4/23 | 2/31 |
+| C1.9B | 6/19 | 0/23 | 3/31 |
+| C2.4B | 2/19 | 1/23 | 1/31 |
+| C2.9B | 6/19 | 0/23 | 1/31 |
+| D.27B | 12/19 | 8/23 | 2/31 |
+<!-- /distance_to_end -->
+
+![Exact hits by failure category](figures/category.png)
+
+## Stability
+
+<!-- stability -->
+| Arm | Reruns | Format | Reword | Reword, changed or lost |
+| --- | ---: | ---: | ---: | ---: |
+| B.4B | 0.0 | 26.0 [17.8, 34.7] | 54.8 [43.8, 65.7] | 54.8 [43.8, 65.7] |
+| C1.4B | 0.0 | 34.2 [22.9, 45.8] | 37.0 [25.0, 48.6] | 37.0 [25.0, 48.6] |
+| C2.4B | 0.0 | 24.7 [15.3, 34.2] | 27.4 [17.1, 38.4] | 27.4 [17.1, 38.4] |
+| B.9B | 0.0 | 42.5 [31.0, 53.5] | 52.1 [41.6, 62.3] | 52.1 [41.6, 62.3] |
+| C1.9B | 0.0 | 30.1 [20.3, 40.8] | 54.8 [43.4, 66.2] | 54.8 [43.4, 66.2] |
+| C2.9B | 0.0 | 26.0 [16.0, 36.1] | 30.1 [20.0, 40.6] | 30.1 [20.0, 40.6] |
+| D.27B | 0.0 | 7.7 [1.7, 13.6] | 32.1 [20.0, 44.4] | 45.5 [33.8, 57.1] |
+<!-- /stability -->
+
+The first two columns count traces answered both times. Reruns never changed an answer, which reflects greedy decoding and is not evidence of robustness. Rewording changed 27% to 55% of the choices, depending on the arm. For the 27B it also truncated 13 replies, so 45.5% of its answers changed or were lost.
+
+Under rewording C2 changes less often than the full-trace small judges, but it is also less accurate. Repeatable is not the same as correct.
+
+![Changed or lost answers by trace length](figures/flips-length.png)
+
+Label swaps are a separate check. Swapping which letter means "invalid" changed about half of all choices, so the binary window scores depend heavily on the letter.
+
+<!-- label_swap -->
+| Arm | Steps changed by swapping labels |
+| --- | ---: |
+| C1.4B | 56.2 [43.7, 68.0] |
+| C2.4B | 50.7 [39.4, 62.0] |
+| C1.9B | 52.1 [40.8, 63.4] |
+| C2.9B | 47.9 [37.0, 59.2] |
+<!-- /label_swap -->
+
+## Confidence
+
+<!-- calibration -->
+| Arm | Traces | Mean confidence | Accuracy | Brier | ECE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B.4B | 73 | 98.2 | 17.8 | 0.787 | 0.803 |
+| B.9B | 73 | 97.3 | 17.8 | 0.778 | 0.795 |
+| D.27B | 66 | 94.7 | 33.3 | 0.597 | 0.614 |
+| C2.4B | 73 | 12.1 | 5.5 | 0.062 | 0.066 |
+| C3.4B | 73 | 8.4 | 5.5 | 0.057 | 0.029 |
+| C2.9B | 73 | 12.9 | 9.6 | 0.083 | 0.033 |
+| C3.9B | 73 | 10.0 | 9.6 | 0.083 | 0.006 |
+<!-- /calibration -->
+
+Full-trace judges state 95% to 98% confidence and are right 18% to 33% of the time. Calibration lowered C2's ECE, but its effect on squared error was too small to distinguish from zero. C2 and C3 confidence is honest mainly because it is low almost everywhere.
+
+![Confidence against accuracy](figures/reliability.png)
+
+## Cost
+
+<!-- cost -->
+| Judge | Traces | Calls | Median s/trace | p90 s/trace | Peak GB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B.4B | 73 | 73 | 5.7 | 27.5 | 7.5 |
+| C.4B | 73 | 3,236 | 28.7 | 70.1 | 5.3 |
+| B.9B | 73 | 73 | 9.6 | 43.9 | 10.1 |
+| C.9B | 73 | 3,236 | 53.9 | 130.8 | 7.6 |
+| D.27B | 66 | 66 | 35.9 | 100.6 | 20.5 |
+<!-- /cost -->
+
+Times are warm inference on one Apple M6 with 32 GB, without model loading. The 27B row leaves out its seven longest traces. Some 4B passes took nearly twice as long as identical ones, so its times are approximate. Sliding windows save memory but not time, because each step needs its own call. On the 66 traces the 27B completed, the median was 50.9 seconds for 9B windows and 35.9 for the 27B.
+
+![Accuracy against latency](figures/accuracy-latency.png)
+
+## Limits
+
+- There are 73 traces from two domains. Subgroup counts are small.
+- Seven long Magentic traces exceed the 27B's frozen prompt limit. They count as misses over all 73.
+- One annotation defines each critical step. Agreement between annotators was not measured here.
+- All models are 4-bit Qwen3.5 with thinking disabled. Results may differ for other models or settings.
+- AgentRx's own pipeline shows judges the simulated-user instruction and this study does not, so the numbers are not directly comparable.
+- The category pass, macro-F1 and verbal confidence for C2's chosen step have not been run.
+
+## Is more data needed?
+
+The rule set before scoring recommends a second dataset if the primary interval is wider than 20 points. It is 18.8 points wide and excludes zero, so the primary question does not need more data. A new dataset would be useful for testing a new hypothesis, such as dropping the position prior.

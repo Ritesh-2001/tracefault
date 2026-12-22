@@ -4,7 +4,9 @@
 
 TraceFault is a research tool for root-cause localization with small language models (SLMs). The planned study combines structural checks with local Qwen3.5 judges at 4B and 9B. A 27B judge reads the full trace for comparison. The goal is to report each predicted step alongside its stability under reruns and small changes to the prompt or trace format.
 
-**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. The [protocol](docs/IMPLEMENTATION.md#frozen-protocol) is frozen, with hashes that tests check. Code for arms A, B, C1–C3 and D is written and tested on invented data. Evaluation, the category pass and stability reports are planned. No held-out predictions have been made, so there are no benchmark results yet.
+**Current status** — The offline prototype checks normalized tool calls for exact repetition, nonzero exit status and blank output. It produces JSON and Markdown. The library also has an AgentRx loader, a full-trace judge and a per-step label scorer for local MLX models. The loader joins all 73 annotated traces in the pinned AgentRx release. The [protocol](docs/IMPLEMENTATION.md#frozen-protocol) is frozen, with hashes that tests check. All planned inference is complete and scored. The category pass is still planned.
+
+**Result** — No, not with this method. The 9B window judge with structural features found the exact step in 9.6% of traces, against 30.1% for the 27B full-trace judge, a difference of -20.5 points (95% interval -30.1 to -11.3). Always choosing the last step scores 13.7%. Rewording the prompt changed 27% to 55% of choices, depending on the arm. See the [results](docs/RESULTS.md).
 
 ## Where TraceFault fits
 

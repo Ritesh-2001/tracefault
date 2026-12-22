@@ -202,6 +202,10 @@ Written on 22 December 2026, after all inference and before any held-out accurac
 
 **Exit check** — Reproduce tables from cached predictions without inference. Test a known synthetic loop, distractor and bad rewrite. Confirm the injected fault is unrecoverable before treating it as gold. Keep these checks outside headline results.
 
+### Week 3 status
+
+Updated 22 December 2026. The cache was validated, the evaluation code was committed, and only then was accuracy computed. Results are in [RESULTS.md](RESULTS.md). Before that, the script ran on random labels and every arm scored near chance. Afterwards, a ranker given only the window score matched C1 on all 73 traces at both sizes, and no judge showed a step-number offset. Still open are the category pass and verbal confidence for C2's chosen step.
+
 ## Week 4 — Ship the evidence
 
 - Preserve today's offline audit. Extend the API and CLI to support normalized batches, AgentRx and optional LangGraph adapters. Require explicit local model paths for inference. Include predicted original step, ordered position, category, calibrated confidence, evidence, coverage, errors and run ID in JSON and Markdown. For each verdict report agreement counts per variant type, missing checks and changed step IDs. Mark stability unmeasured if no checks ran.
