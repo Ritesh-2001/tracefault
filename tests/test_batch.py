@@ -2,11 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from tracefault.judges.batch import Runner, plan
+from tracefault.judges.batch import Runner, plan, plan_steps
 from tracefault.judges.cache import ResultCache, cache_key
 from tracefault.judges.guard import Breach
 from tracefault.loaders.agentrx import join, read_records
-from tracefault.schemas import JudgeError, LabelLogits, Selection
+from tracefault.schemas import Category, JudgeError, LabelLogits, Selection
 
 FIXTURES = Path(__file__).parent / "fixtures"
 IDENTITY = {"id": "fake", "revision": "1"}
@@ -25,6 +25,15 @@ class FakeJudge:
     def score(self, trajectory, window, target, variant="base", swap_labels=False):
         self.calls.append((target, variant, swap_labels))
         return LabelLogits(valid=0, invalid=target)
+
+    def classify(self, trajectory, window, target):
+        assert target in {s.number for s in window}
+        self.calls.append(("category", target))
+        return Category(name="System Failure")
+
+    def confidence(self, trajectory, window, target):
+        self.calls.append(("verbal_confidence", target))
+        return Selection(number=target, confidence=0.5)
 
 
 @pytest.fixture
@@ -101,3 +110,20 @@ def test_breach_needs_consecutive_checks():
 
 def test_cache_key_ignores_argument_order():
     assert cache_key(a=1, b=2) == cache_key(b=2, a=1) != cache_key(a=1, b=3)
+
+
+def test_passes_visit_each_chosen_step_once(tmp_path, trajectories):
+    first, second = trajectories
+    a, b = first.candidates[:2]
+    targets = {first.trajectory_id: [b, a, b], second.trajectory_id: []}
+    judge, cache = FakeJudge(), ResultCache(tmp_path / "c")
+    for kind in ("category", "verbal_confidence"):
+        calls = list(plan_steps(trajectories, kind, targets, IDENTITY))
+        assert [c.target for c in calls] == [a, b]
+        Runner(judge, cache, IDENTITY, 2).run(calls)
+    assert judge.calls == [(k, n) for k in ("category", "verbal_confidence") for n in (a, b)]
+    assert len(cache.results) == 4
+    with pytest.raises(ValueError, match="not a candidate"):
+        list(plan_steps(trajectories, "category", {first.trajectory_id: [999]}, IDENTITY))
+    with pytest.raises(ValueError, match="Unknown pass"):
+        list(plan_steps(trajectories, "local_step", targets, IDENTITY))

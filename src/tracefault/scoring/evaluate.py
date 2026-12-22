@@ -240,3 +240,46 @@ def breakdown(items: Sequence[Item], verdicts: Verdicts, key) -> dict[str, dict[
         cell["correct"] += exact(i, verdicts[i.trajectory_id])
         cell["n"] += 1
     return dict(sorted(table.items()))
+
+
+def macro_f1(truth: Sequence[str], guesses: Sequence[str | None]) -> float:
+    """Mean F1 over the categories present in the annotations. A missing guess is a miss."""
+    if len(truth) != len(guesses) or not truth:
+        raise ValueError("Expected one guess per trace")
+    scores = []
+    for name in sorted(set(truth)):
+        hits = sum(t == g == name for t, g in zip(truth, guesses, strict=True))
+        scores.append(2 * hits / (truth.count(name) + list(guesses).count(name)))
+    return float(np.mean(scores))
+
+
+def categories(
+    items: Sequence[Item],
+    chosen: Mapping[str, int | None],
+    labels: Mapping[tuple[str, int], str | None],
+    broad: Mapping[str, str],
+    **options,
+) -> dict[str, Any]:
+    """Score the category named at each chosen step, alone and jointly with the exact step."""
+    truth, guesses, joint = [], [], []
+    for i in items:
+        number = chosen[i.trajectory_id]
+        guess = None if number is None else labels[i.trajectory_id, number]
+        truth.append(i.category)
+        guesses.append(guess)
+        joint.append(number == i.gold and guess == i.category)
+    mapped = [
+        (i, broad.get(g or "") == broad[t])
+        for i, t, g in zip(items, truth, guesses, strict=True)
+        if t in broad
+    ]
+    return {
+        "macro_f1": macro_f1(truth, guesses),
+        "category": interval(
+            items, [t == g for t, g in zip(truth, guesses, strict=True)], **options
+        ),
+        "joint": interval(items, joint, **options),
+        "broad": interval([i for i, _ in mapped], [hit for _, hit in mapped], **options),
+        "unlabelled": guesses.count(None),
+        "guesses": {str(n): guesses.count(n) for n in sorted(set(guesses), key=str)},
+    }

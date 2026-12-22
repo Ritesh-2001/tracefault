@@ -1,6 +1,6 @@
 """Plan and run cached judge calls for one model."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,6 +10,7 @@ from . import prompts
 from .base import windows
 from .cache import ResultCache, cache_key
 
+PASSES = ("category", "verbal_confidence")
 VARIANTS = ("base", "rerun_1", "rerun_2", "format", "reword", "swap_labels")
 
 
@@ -54,6 +55,34 @@ def plan(
             yield Call(key, kind, variant, trajectory, target, window)
 
 
+def plan_steps(
+    trajectories: Iterable[Trajectory],
+    kind: str,
+    targets: Mapping[str, Iterable[int]],
+    identity: dict[str, Any],
+) -> Iterator[Call]:
+    """List one call per distinct chosen step. The judge is never told who chose it."""
+    if kind not in PASSES:
+        raise ValueError("Unknown pass")
+    for trajectory in trajectories:
+        wanted = set(targets.get(trajectory.trajectory_id, ()))
+        if not wanted <= set(trajectory.candidates):
+            raise ValueError(f"{trajectory.trajectory_id}: a chosen step is not a candidate")
+        for target, window in windows(trajectory):
+            if target not in wanted:
+                continue
+            key = cache_key(
+                identity=identity,
+                input_hash=trajectory.input_hash(),
+                kind=kind,
+                variant="base",
+                prompt=prompts.prompt_hash(kind),
+                target=target,
+                window=[s.number for s in window],
+            )
+            yield Call(key, kind, "base", trajectory, target, window)
+
+
 class Runner:
     """Run missing calls in order. The current key lets a safety stop name its trace."""
 
@@ -71,6 +100,10 @@ class Runner:
             return JudgeError(code="resource_abort", detail=f"{self.attempts} safety stops")
         if call.kind == "full_trace":
             return self.judge.select(call.trajectory, call.prompt_variant)
+        if call.kind == "category":
+            return self.judge.classify(call.trajectory, call.window, call.target)
+        if call.kind == "verbal_confidence":
+            return self.judge.confidence(call.trajectory, call.window, call.target)
         return self.judge.score(
             call.trajectory,
             call.window,

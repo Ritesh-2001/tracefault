@@ -200,6 +200,13 @@ Written on 22 December 2026, after all inference and before any held-out accurac
 - **Speed.** Warm inference seconds stored with each call, excluding model loading. Some 4B passes took nearly twice as long as identical ones, so treat its timing as approximate.
 - **More data.** If the 95% interval for the primary difference over all 73 traces is wider than 20 points, recommend a second dataset. The rule depends on precision, not on which arm wins. A second dataset would be a separate study with its own freeze, never pooled into these results, and these results are reported either way.
 
+**Category and stated-confidence passes.** Added on 22 December 2026, after step accuracy was seen and before either pass ran. Prompts, categories and the 9B judge were frozen in Week 1.
+
+- The 9B names a category for every distinct step chosen by a main arm, and for the gold step. It is not told who chose the step.
+- Macro-F1 averages over the native categories present in the annotations. Failed or missing answers are misses. It is a point estimate without an interval.
+- Joint credit needs the exact step and the native category. The broad-label score covers only traces whose gold category has a broad label. Always guessing the most common category is the baseline.
+- The 9B states its confidence in C2.9B's chosen step. Compare squared error with C2.9B's raw probability and C3.9B's calibrated one, for the same steps. All of this is descriptive.
+
 **Exit check** — Reproduce tables from cached predictions without inference. Test a known synthetic loop, distractor and bad rewrite. Confirm the injected fault is unrecoverable before treating it as gold. Keep these checks outside headline results.
 
 ### Week 3 status

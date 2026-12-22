@@ -11,6 +11,7 @@ from tracefault.scoring.evaluate import (
     accuracy,
     breakdown,
     calibration,
+    categories,
     chance,
     compare,
     compare_brier,
@@ -19,6 +20,7 @@ from tracefault.scoring.evaluate import (
     fixed_position,
     interval,
     length_bin,
+    macro_f1,
     near,
     position_bias,
     stability,
@@ -167,3 +169,21 @@ def test_position_bias_and_breakdowns():
     assert distance_bin(long) == "15+" and length_bin(long) == "45+"
     table = breakdown(items, verdicts(ok(5), BAD), lambda i: i.category)
     assert table == {"c": {"correct": 1, "n": 2}}
+
+
+def test_macro_f1_by_hand():
+    truth = ["a", "a", "b", "c"]
+    # a: 2*1/(2+1), b: 2*1/(1+2), c: never guessed. The guess "z" is outside the annotations.
+    assert macro_f1(truth, ["a", "b", "b", None]) == pytest.approx((2 / 3 + 2 / 3 + 0) / 3)
+    assert macro_f1(truth, truth) == 1 and macro_f1(truth, ["z"] * 4) == 0
+
+
+def test_categories_need_the_right_step_for_joint_credit():
+    items = [Item(f"t{i}", "x", f"g{i}", 5, c, {2: 1, 5: 2}, 2) for i, c in enumerate("aabu")]
+    chosen = {"t0": 5, "t1": 2, "t2": 5, "t3": None}
+    labels = {("t0", 5): "a", ("t1", 2): "a", ("t2", 5): "a"}
+    result = categories(items, chosen, labels, {"a": "plan", "b": "plan"})
+    assert result["category"]["estimate"] == 0.5 and result["joint"]["estimate"] == 0.25
+    # Category b was called a, which is wrong natively but shares the broad label.
+    assert result["broad"]["n"] == 3 and result["broad"]["estimate"] == 1
+    assert result["unlabelled"] == 1

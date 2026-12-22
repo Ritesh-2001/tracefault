@@ -10,9 +10,10 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
-from run_judges import cohort
+from run_judges import MAIN_ARMS, chosen_steps, cohort
 
-from tracefault.judges.batch import VARIANTS, plan
+from tracefault.categories import COARSE
+from tracefault.judges.batch import PASSES, VARIANTS, plan, plan_steps
 from tracefault.judges.cache import ResultCache
 from tracefault.loaders.agentrx import join, read_records
 from tracefault.protocol import verify
@@ -29,6 +30,7 @@ from tracefault.scoring.evaluate import (
     accuracy,
     breakdown,
     calibration,
+    categories,
     chance,
     compare,
     compare_brier,
@@ -36,6 +38,7 @@ from tracefault.scoring.evaluate import (
     fixed_position,
     interval,
     length_bin,
+    macro_f1,
     position_bias,
     stability,
 )
@@ -83,6 +86,24 @@ def load(folder: Path, trajectories) -> tuple[dict, dict]:
     if len(versions) != 1:
         raise SystemExit("Software versions differ between runs")
     return caches, calls
+
+
+def load_passes(args, trajectories, identity) -> dict[str, list[dict]]:
+    """Return the results of the two single-step passes, or nothing before they have run."""
+    size, rows = STUDY["inference"]["category_judge"], {}
+    paths = {k: args.runs / f"cohort-{size}-{k}.jsonl" for k in PASSES}
+    if not all(p.exists() for p in paths.values()):
+        print("Category and confidence passes not run yet, so they are left out")
+        return {}
+    for kind, path in paths.items():
+        targets = chosen_steps(kind, args.data, args.out / "predictions.jsonl")
+        planned = {c.key for c in plan_steps(trajectories, kind, targets, identity)}
+        cache = ResultCache(path)
+        if planned != set(cache.results):
+            raise SystemExit(f"{size} {kind}: results differ from the planned calls")
+        rows[kind] = list(cache.results.values())
+        print(f"{size} {kind}: {len(planned)} results match the plan")
+    return rows
 
 
 def full_trace(calls, cache) -> dict[str, Verdict]:
@@ -223,7 +244,7 @@ def main():
     # Post-freeze descriptive checks: does the primary arm beat what needs no judge?
     pairs += [("C2.9B", "A"), ("C2.9B", "A.position_only"), ("D.27B", "A.position_only")]
     domains = sorted({i.domain for i in items})
-    main_arms = ["A", "B.4B", "B.9B", "C1.4B", "C1.9B", "C2.4B", "C2.9B", "D.27B"]
+    main_arms = list(MAIN_ARMS)
 
     def by_length(name):
         """Mean share of shared perturbations that changed or lost the answer."""
@@ -298,7 +319,6 @@ def main():
         },
     }
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     with (args.out / "predictions.jsonl").open("w") as handle:
         for name, verdicts in arms.items():
             for i in items:
@@ -307,6 +327,40 @@ def main():
                 row |= {"fold": frozen[i.trajectory_id]["fold"], "status": v.status}
                 row |= {"number": v.number, "confidence": v.confidence}
                 handle.write(json.dumps(row) + "\n")
+    size = STUDY["inference"]["category_judge"]
+    identity = next(iter(caches[size, "full_trace"].results.values()))["identity"]
+    passes = load_passes(args, trajectories, identity)
+    if passes:
+        labels = {
+            (r["trajectory_id"], r["target"]): r["result"]["name"] if r["ok"] else None
+            for r in passes["category"]
+        }
+        chosen_by = {n: {k: v.number for k, v in arms[n].items()} for n in main_arms}
+        chosen_by = {"gold step": {i.trajectory_id: i.gold for i in items}} | chosen_by
+        truth = [i.category for i in items]
+        common = max(sorted(set(truth)), key=truth.count)
+        results["categories"] = {
+            n: categories(items, picks, labels, COARSE, **options)
+            for n, picks in chosen_by.items()
+        }
+        results["category_majority"] = {
+            "name": common,
+            "category": interval(items, [t == common for t in truth], **options),
+            "macro_f1": macro_f1(truth, [common] * len(truth)),
+        }
+        stated = {
+            r["trajectory_id"]: Verdict("ok", r["target"], r["result"].get("confidence"))
+            for r in passes["verbal_confidence"]
+        }
+        results["calibration"]["C2.9B.stated"] = calibration(items, stated, bins, **options)
+        for other in ("C2.9B", "C3.9B"):
+            results["confidence_comparisons"][f"{other} - C2.9B.stated"] = compare_brier(
+                items, arms[other], stated, **options
+            )
+        results["pass_failures"] = {
+            k: sum(not r["ok"] for r in rows) for k, rows in passes.items()
+        }
+    (args.out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     print(f"Scored {len(arms)} arms and diagnostics on {len(items)} traces: {args.out}")
 
 
