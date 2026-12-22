@@ -13,7 +13,7 @@ from tracefault.judges.cache import ResultCache
 from tracefault.schemas import Gold, Trajectory
 
 from . import invalid_log_odds
-from .ranking import Example, Settings, choose, cross_fit
+from .ranking import Example, Settings, apply_folds, choose, cross_fit, fit_folds
 
 Odds = dict[int, float]
 
@@ -128,4 +128,23 @@ def learned_arms(
         "C2": run(),
         "C2.with_entropy": run(entropy=True),
         "C2.without_position_prior": run(use_prior=False),
+    }
+
+
+def perturbed_choices(
+    trajectories: list[Trajectory],
+    gold: Mapping[str, Gold],
+    cohort: Mapping[str, Mapping[str, Any]],
+    base: Mapping[str, Odds],
+    variants: Mapping[str, Mapping[str, Odds]],
+    settings: Settings,
+) -> dict[str, list[dict[str, Any]]]:
+    """C2 under each perturbation, using the rankers fitted on base scores. Nothing is refitted."""
+    fitted = fit_folds(examples(trajectories, gold, cohort, base), settings)
+    return {
+        name: [
+            asdict(r)
+            for r in apply_folds(fitted, examples(trajectories, gold, cohort, odds)).values()
+        ]
+        for name, odds in variants.items()
     }

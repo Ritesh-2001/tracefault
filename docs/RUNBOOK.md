@@ -124,6 +124,18 @@ zsh scripts/run_stage.sh base
 
 To try the runner safely, replace `--data ...` with `--invented`. Use a separate `--out` folder. Expect 42 local calls or 4 full-trace calls.
 
+## 9. Evaluate the cached results
+
+```sh
+uv run --no-sync python scripts/evaluate.py --check \
+  --data ~/local-data/datasets/tracefault/agentrx \
+  --runs ~/local-data/runs/tracefault/predictions
+```
+
+Loads no model and scores nothing. Expect one line per cache, with 365 results for each full-trace file and 19,416 for each sliding-window file. Any missing, extra or mismatched result stops the script.
+
+To score, replace `--check` with `--out ~/local-data/runs/tracefault/evaluation`. This takes about 20 seconds. It writes aggregates to `results.json` and per-trace choices to `predictions.jsonl`. Keep the second file out of Git.
+
 ## Not available yet
 
-There is no command that produces accuracy results. The ranking and calibration code exists, but evaluation, the category pass and stability reports belong to Week 3.
+The category pass and verbal confidence for C2's chosen step need more inference and have not been run.

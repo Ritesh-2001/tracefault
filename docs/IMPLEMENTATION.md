@@ -186,6 +186,20 @@ Greedy decoding is close to deterministic, so `rerun_1` and `rerun_2` may show f
 5. Compare mean squared confidence error and ECE using five fixed equal-width bins with counts. Record coverage for missing confidence. Report end-to-end time, calls, input tokens and peak memory, separating cold load, warm inference and cached runs.
 6. Cache logits and predictions locally using input hash, model revision, tokenizer, prompt, decoding parameters, window, seed, label order and variant. Include fold and fitted artifact hash for learned outputs. Save incremental results so interrupted runs resume without double counting.
 
+### Analysis details fixed before scoring
+
+Written on 22 December 2026, after all inference and before any held-out accuracy was computed. Completion and error counts were already known, including 13 truncated 27B replies under `reword` and one extra size failure under `format`. These points fill gaps in the frozen protocol and change none of its settings.
+
+- **Intervals.** Percentile bootstrap, 10,000 resamples, seed 42. Task groups are drawn with replacement within each domain. The primary comparison is the only confirmatory one. Everything else is descriptive, with no correction for multiple comparisons.
+- **Simple baselines.** Random candidate (expected value), first step, last step, and the preregistered position-only ranker. The last is learned within training folds.
+- **Reading the margin.** Two arms that both guess will look close. Mention the five-point margin only if C2.9B and D.27B each beat the position-only ranker in their estimates.
+- **C2 stability.** Apply the ranker fitted on base scores to the perturbed scores of its held-out fold. Nothing is refitted, so a change comes from the judge alone.
+- **Lost answers.** Report the share of steps that changed among traces answered both times. Report separately the share that changed or were lost, so truncated replies are not hidden.
+- **Label swaps** apply only to C1 and C2 and are reported apart from the four shared perturbations.
+- **Subgroups.** Length uses thirds of the cohort's candidate counts (up to 25, 26 to 44, 45 or more). Distance to the end uses 0 to 4, 5 to 14 and 15 or more steps. Show counts without intervals.
+- **Speed.** Warm inference seconds stored with each call, excluding model loading. Some 4B passes took nearly twice as long as identical ones, so treat its timing as approximate.
+- **More data.** If the 95% interval for the primary difference over all 73 traces is wider than 20 points, recommend a second dataset. The rule depends on precision, not on which arm wins. A second dataset would be a separate study with its own freeze, never pooled into these results, and these results are reported either way.
+
 **Exit check** — Reproduce tables from cached predictions without inference. Test a known synthetic loop, distractor and bad rewrite. Confirm the injected fault is unrecoverable before treating it as gold. Keep these checks outside headline results.
 
 ## Week 4 — Ship the evidence

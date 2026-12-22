@@ -150,23 +150,38 @@ def select_and_fit(
     return fit(train, best[1], settings), best[2]
 
 
-def cross_fit(examples: Sequence[Example], settings: Settings) -> dict[str, Ranked]:
-    """Predict each trace once, with every fitted quantity learned from other folds."""
+Fitted = dict[int, tuple[Model, Sigmoid | None]]
+
+
+def fit_folds(examples: Sequence[Example], settings: Settings) -> Fitted:
+    """Fit one ranker and calibrator per outer fold, never using that fold."""
     owners = {}
     for e in examples:
         if owners.setdefault(e.group, e.fold) != e.fold:
             raise ValueError(f"Group {e.group} spans folds")
-    result = {}
+    fitted = {}
     for fold in sorted({e.fold for e in examples}):
         model, held_out = select_and_fit([e for e in examples if e.fold != fold], settings)
-        calibrator: Sigmoid | None = fit_sigmoid(held_out, settings.calibration_penalty)
-        for e in (e for e in examples if e.fold == fold):
-            probabilities = softmax(model.scores(e))
-            top, tied = choose(probabilities)
-            ranked = Ranked(
-                e.trajectory_id, e.numbers[top], float(probabilities[top]), tied, fold, model.l2
-            )
-            if calibrator is not None:
-                ranked = replace(ranked, confidence=calibrator(ranked.probability))
-            result[e.trajectory_id] = ranked
+        fitted[fold] = model, fit_sigmoid(held_out, settings.calibration_penalty)
+    return fitted
+
+
+def apply_folds(fitted: Fitted, examples: Sequence[Example]) -> dict[str, Ranked]:
+    """Predict each trace with the model that never saw its fold."""
+    result = {}
+    for e in examples:
+        model, calibrator = fitted[e.fold]
+        probabilities = softmax(model.scores(e))
+        top, tied = choose(probabilities)
+        ranked = Ranked(
+            e.trajectory_id, e.numbers[top], float(probabilities[top]), tied, e.fold, model.l2
+        )
+        if calibrator is not None:
+            ranked = replace(ranked, confidence=calibrator(ranked.probability))
+        result[e.trajectory_id] = ranked
     return result
+
+
+def cross_fit(examples: Sequence[Example], settings: Settings) -> dict[str, Ranked]:
+    """Predict each trace once, with every fitted quantity learned from other folds."""
+    return apply_folds(fit_folds(examples, settings), examples)

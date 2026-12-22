@@ -12,6 +12,7 @@ from tracefault.scoring.arms import (
     average_orders,
     entropy_bits,
     learned_arms,
+    perturbed_choices,
     rank_local,
     window_odds,
 )
@@ -114,3 +115,16 @@ def test_entropy():
 def test_rows_are_plain_json(tmp_path, study):
     odds, _ = collect(tmp_path, study[0], NoisyJudge())
     json.dumps([rank_local(odds), learned_arms(*study, odds, Settings())])
+
+
+def test_perturbations_reuse_the_base_rankers(tmp_path, study):
+    trajectories, gold, cohort = study
+    base, _ = collect(tmp_path, trajectories, NoisyJudge())
+    flat = {k: dict.fromkeys(v, 0.0) for k, v in base.items()}
+    changed = perturbed_choices(
+        trajectories, gold, cohort, base, {"rerun_1": base, "format": flat}, Settings()
+    )
+    pick = {k: {r["trajectory_id"]: r["number"] for r in v} for k, v in changed.items()}
+    joint = learned_arms(trajectories, gold, cohort, base, Settings())["C2"]
+    assert pick["rerun_1"] == {r["trajectory_id"]: r["number"] for r in joint}
+    assert pick["format"] != pick["rerun_1"]
