@@ -107,6 +107,29 @@ By steps between the critical step and the end
 
 ![Exact hits by failure category](figures/category.png)
 
+## Naming the failure type
+
+The 9B named one of ten categories at every chosen step and at the human-marked step. All 365 replies were valid.
+
+<!-- categories -->
+| Step named by | Macro-F1 | Right category | Right step and category | Broad label |
+| --- | ---: | ---: | ---: | ---: |
+| gold step | 0.317 | 35.6 [24.3, 46.8] |  | 38.3 [23.9, 53.1] |
+| A | 0.145 | 20.5 [12.0, 30.0] | 0.0 [0.0, 0.0] | 38.3 [25.5, 52.2] |
+| B.4B | 0.242 | 32.9 [21.7, 44.6] | 12.3 [5.5, 20.0] | 36.2 [22.0, 51.0] |
+| B.9B | 0.214 | 27.4 [16.9, 38.5] | 11.0 [4.3, 18.2] | 31.9 [17.8, 47.7] |
+| C1.4B | 0.185 | 23.3 [14.3, 32.9] | 11.0 [4.2, 18.4] | 25.5 [13.0, 39.6] |
+| C1.9B | 0.158 | 21.9 [12.7, 31.9] | 6.8 [1.4, 12.9] | 36.2 [22.7, 51.0] |
+| C2.4B | 0.203 | 21.9 [12.7, 32.0] | 2.7 [0.0, 6.8] | 42.6 [27.3, 58.7] |
+| C2.9B | 0.189 | 20.5 [11.9, 30.1] | 5.5 [1.4, 11.0] | 36.2 [22.9, 51.0] |
+| D.27B | 0.251 | 31.5 [20.8, 42.5] | 16.4 [8.7, 24.7] | 34.0 [20.9, 47.8] |
+| Always Misinterpretation of Tool Output | 0.051 | 30.1 [18.8, 41.8] |  |  |
+<!-- /categories -->
+
+- **Even at the correct step, the 9B named the right category only 35.6% of the time.** Always guessing the most common category scores 30.1%, so the gain is small and the intervals overlap widely. Macro-F1 does improve, from 0.051 to 0.317, because the 9B recognizes several categories instead of one.
+- **Finding the step and naming the failure together is rare.** Even with the 27B's steps, both were right in 16.4% of traces. With C2.9B's steps it was 5.5%.
+- **Broad labels did not rescue it.** The two broad labels cover 47 traces, and 25 of those are tool or retrieval errors. The 9B matched the broad label at the correct step in 38.3%.
+
 ## Stability
 
 <!-- stability -->
@@ -150,7 +173,10 @@ Label swaps are a separate check. Swapping which letter means "invalid" changed 
 | C3.4B | 73 | 8.4 | 5.5 | 0.057 | 0.029 |
 | C2.9B | 73 | 12.9 | 9.6 | 0.083 | 0.033 |
 | C3.9B | 73 | 10.0 | 9.6 | 0.083 | 0.006 |
+| C2.9B.stated | 73 | 97.9 | 9.6 | 0.875 | 0.883 |
 <!-- /calibration -->
+
+`C2.9B.stated` is the 9B asked directly how sure it is about the step C2.9B chose. It answered 97.9% on average for steps that were right 9.6% of the time. C2.9B's own probability had far lower squared error, by 0.79 [0.67, 0.89].
 
 Full-trace judges state 95% to 98% confidence and are right 18% to 33% of the time. Calibration lowered C2's ECE, but its effect on squared error was too small to distinguish from zero. C2 and C3 confidence is honest mainly because it is low almost everywhere.
 
@@ -179,7 +205,7 @@ Times are warm inference on one Apple M6 with 32 GB, without model loading. The 
 - One annotation defines each critical step. Agreement between annotators was not measured here.
 - All models are 4-bit Qwen3.5 with thinking disabled. Results may differ for other models or settings.
 - AgentRx's own pipeline shows judges the simulated-user instruction and this study does not, so the numbers are not directly comparable.
-- The category pass, macro-F1 and verbal confidence for C2's chosen step have not been run.
+- The category pass used only the 9B, as frozen. Some categories have one to five traces, so macro-F1 is noisy.
 
 ## Is more data needed?
 

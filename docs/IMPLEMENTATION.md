@@ -211,7 +211,7 @@ Written on 22 December 2026, after all inference and before any held-out accurac
 
 ### Week 3 status
 
-Updated 22 December 2026. The cache was validated, the evaluation code was committed, and only then was accuracy computed. Results are in [RESULTS.md](RESULTS.md). Before that, the script ran on random labels and every arm scored near chance. Afterwards, a ranker given only the window score matched C1 on all 73 traces at both sizes, and no judge showed a step-number offset. Still open are the category pass and verbal confidence for C2's chosen step.
+Updated 22 December 2026. The cache was validated, the evaluation code was committed, and only then was accuracy computed. Results are in [RESULTS.md](RESULTS.md). Before that, the script ran on random labels and every arm scored near chance. Afterwards, a ranker given only the window score matched C1 on all 73 traces at both sizes, and no judge showed a step-number offset. The category pass (365 calls) and the stated-confidence pass (73 calls) then ran on the 9B without failures, and rescoring left every earlier number unchanged. Week 3 is complete.
 
 ## Week 4 — Ship the evidence
 

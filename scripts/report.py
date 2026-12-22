@@ -125,8 +125,46 @@ def tables(r):
                 f"{c['brier']['estimate']:.3f}",
                 f"{c['ece']:.3f}",
             ]
-            for a in ("B.4B", "B.9B", "D.27B", "C2.4B", "C3.4B", "C2.9B", "C3.9B")
+            for a in (
+                "B.4B",
+                "B.9B",
+                "D.27B",
+                "C2.4B",
+                "C3.4B",
+                "C2.9B",
+                "C3.9B",
+                "C2.9B.stated",
+            )
             for c in [r["calibration"][a]]
+        ],
+    )
+    common = r["category_majority"]
+    parts["categories"] = table(
+        [
+            "Step named by",
+            "Macro-F1",
+            "Right category",
+            "Right step and category",
+            "Broad label",
+        ],
+        [
+            [
+                n,
+                f"{c['macro_f1']:.3f}",
+                pct(c["category"]),
+                pct(c["joint"]) if n != "gold step" else "",
+                pct(c["broad"]),
+            ]
+            for n, c in r["categories"].items()
+        ]
+        + [
+            [
+                f"Always {common['name']}",
+                f"{common['macro_f1']:.3f}",
+                pct(common["category"]),
+                "",
+                "",
+            ]
         ],
     )
     parts["cost"] = table(

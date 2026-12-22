@@ -142,6 +142,13 @@ To rebuild the tables in [RESULTS.md](RESULTS.md) and its figures, run
 uv run --no-sync python scripts/report.py ~/local-data/runs/tracefault/evaluation/results.json
 ```
 
-## Not available yet
+## 10. Category and stated-confidence passes
 
-The category pass and verbal confidence for C2's chosen step need more inference and have not been run.
+```sh
+uv run --no-sync python scripts/run_judges.py 9B category \
+  --data ~/local-data/datasets/tracefault/agentrx \
+  --out ~/local-data/runs/tracefault/predictions \
+  --predictions ~/local-data/runs/tracefault/evaluation/predictions.jsonl
+```
+
+Run step 9 first, because these passes revisit the steps it chose. Expect `365 calls` for `category`, or `73 calls` for `verbal_confidence`. Add `--execute` to run them, which took about 12 and 2 minutes. Then repeat step 9, which picks up both files and adds them to the results.
