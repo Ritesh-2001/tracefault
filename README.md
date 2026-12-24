@@ -1,6 +1,6 @@
 # TraceFault
 
-**How reliable are local LLMs at finding the step that broke an AI agent run?**
+**When can you trust a local LLM to find the step that broke an AI agent run?**
 
 TraceFault is a benchmark study of accuracy, stability and overconfidence. It asks Qwen3.5 models at 4B, 9B and 27B to find the first unrecoverable step in 73 human-annotated failures from [Microsoft AgentRx](https://huggingface.co/datasets/microsoft/AgentRx). Everything ran offline on one 32 GB Mac.
 
@@ -18,6 +18,7 @@ We expected a 9B model reading short windows, helped by structural features, to 
 | Do answers survive rewording? | Often not. Rewording the prompt changed 27% to 55% of answers, depending on the method. |
 | Do models know when they are wrong? | No. Full-trace judges stated 95% to 98% confidence and were right 18% to 33% of the time. |
 | Is there a better sign to trust? | Perhaps. When the 9B's answer survived two prompt changes it was right in 11 of 27 traces, against 2 of 46 when it did not. This needs a test on new data. |
+| Can that sign save 27B calls? | Not here. Sending only unstable 9B answers to the 27B was slower and less accurate than always using the 27B. |
 
 The first row is the confirmatory result. The rest are descriptive. See the [full results](docs/RESULTS.md).
 
@@ -75,6 +76,9 @@ That example is short, invented and easy. On real traces, treat the answer as a 
 - [Who&When](https://arxiv.org/abs/2505.00212) introduced step-level failure attribution for multi-agent systems. Its best method found the exact step 14.2% of the time.
 - [MASPrism](https://arxiv.org/abs/2605.07509) attributes failures using a 0.6B model's internal signals, without generating text. It reports strong results, so our finding applies to the methods tested here and not to small models in general.
 - [FALAT](https://arxiv.org/abs/2606.00765) traces dependencies between steps and argues that steps should not be judged independently.
+- [Who&When Pro](https://arxiv.org/abs/2607.09996) offers 12,326 traces with injected failures, a possible source of new test data.
+- [When Should the Judge Be Asked?](https://arxiv.org/abs/2612.08485) uses a rule score to decide when to call an LLM judge. Our cascade check uses the judge's own stability instead.
+- [Consistency Is Not Correction](https://arxiv.org/abs/2611.21651) shows that a signal can rank answers well without improving outcomes. Our cascade result fits that pattern.
 
 TraceFault's focus is measuring accuracy, verdict stability and confidence together under a protocol fixed in advance. We have not done a systematic review and make no claim to be first.
 

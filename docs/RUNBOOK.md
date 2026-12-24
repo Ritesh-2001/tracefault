@@ -162,7 +162,7 @@ uv run --no-sync python scripts/analyze_errors.py \
   --predictions ~/local-data/runs/tracefault/evaluation/predictions.jsonl
 ```
 
-Loads no model and prints aggregate JSON after the cache checks. Allow a minute or two. `scripts/analyze_trust.py` takes the same `--data` and `--runs` and reports whether stable or shared answers are more often right.
+Loads no model and prints aggregate JSON after the cache checks. Allow a minute or two. `scripts/analyze_trust.py` takes the same `--data` and `--runs` and reports whether stable or shared answers are more often right. `scripts/simulate_cascade.py` takes the same two options and replays sending unstable small-model answers to the 27B. Expect 19 correct for the 9B gate against 22 for the 27B alone.
 
 ## 12. Diagnose one trace
 

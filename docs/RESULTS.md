@@ -212,7 +212,28 @@ Short traces are easier and also steadier, so the last column compares traces of
 
 Agreement between model sizes points the same way. The 9B was right in 13 of 35 traces where the 4B or 27B chose the same step, and in 0 of 38 where neither did.
 
-Three cautions apply. This question was asked after seeing the results. A stable answer from the 9B was still wrong 16 times out of 27. No stable answer was right on traces with 45 or more steps. The next study should fix this rule in advance and test it on new traces: **does surviving a rewording predict that a local judge is right?** `scripts/analyze_trust.py` reproduces the numbers.
+Three cautions apply. This question was asked after seeing the results. A stable answer from the 9B was still wrong 16 times out of 27. No stable answer was right on traces with 45 or more steps. The next study should fix this rule in advance and test it on new traces. `scripts/analyze_trust.py` reproduces the numbers.
+
+## Should an unstable answer go to the 27B? (exploratory)
+
+A natural use of that signal is a cascade: accept the 9B's answer when it survives both checks, otherwise ask the 27B. We replayed this on the saved answers. **It was slower and less accurate than always asking the 27B.**
+
+| Policy | Exact step, all 73 | Minutes on the 66 traces the 27B completed |
+| --- | ---: | ---: |
+| 9B only | 13 (17.8%) | 13.4 |
+| Always the 27B | 22 (30.1%) | 51.8 |
+| 9B, unstable answers go to the 27B | 19 (26.0%) | 69.8 |
+| Same, but accepting 27 answers at random | 18.7 expected (25.6%) | 46.4 |
+| Same, but accepting the 27 shortest traces | 16 (21.9%) | 43.5 |
+
+The cascade scored 4.1 points below the 27B [-8.8, 0.0] and 0.5 above random acceptance [-3.3, 4.2]. Using the 4B instead gave the same 19 correct answers in 60.4 minutes. Three of the 27 accepted answers are on traces the 27B could not run, so the timing column covers 24. These times already skip the second check when the first one changes the answer.
+
+There are two reasons it fails.
+
+- **The small models added no correct answers of their own.** Whenever the 4B or 9B was right, the 27B was right too. On these traces no rule for choosing between a small model and the 27B could beat the 27B alone.
+- **Stability finds easy traces, not cases where the small model is enough.** On the 27 answers the gate accepted, the 9B was right 11 times and the 27B 14 times. The checks also cost time on every trace.
+
+So stability looks more useful for **deciding when to withhold an answer** than for routing to a larger model, for example on a machine that cannot run the 27B. A confirmatory test would need about 130 independent traces to detect 30% against 10% accuracy with 80% power, and more when tasks are related. `scripts/simulate_cascade.py` reproduces the table.
 
 ## Why judges miss (exploratory)
 
